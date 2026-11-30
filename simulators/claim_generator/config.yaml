@@ -16,7 +16,7 @@ error_weights:
   late_filing: 2
   overcharge: 2
   wrong_patient_id: 1
-  duplicate: 2
+  duplicate: 3
 
 # Messiness (cahier 4.2). None of these is an error, so none changes the truth label.
 resend_rate: 0.02           # the same message is sent twice

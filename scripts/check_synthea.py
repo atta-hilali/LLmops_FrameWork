@@ -13,9 +13,14 @@ from datetime import UTC, datetime, timedelta
 from contracts import validation_errors
 from simulators.claim_generator.errors import ERROR_TYPES, find_errors
 from simulators.claim_generator.generator import ClaimGenerator, GeneratorSettings
-from simulators.claim_generator.synthea.loader import SyntheaVisits, load_visits
+from simulators.claim_generator.synthea.loader import (
+    SyntheaVisits,
+    can_need_auth,
+    load_visits,
+)
 
 CHECKED_CODES = ("77067", "12001")  # mammography and wound repair
+MIN_SHARE = 0.03  # of all errors, the same limit as for random visits
 
 
 def main() -> None:
@@ -24,6 +29,8 @@ def main() -> None:
     count = int(sys.argv[2]) if len(sys.argv) > 2 else 5000
     loaded = load_visits(folder)
     print(loaded.coverage.report(top=15))
+    with_auth = sum(can_need_auth(visit) for visit in loaded.visits)
+    print(f"  usable visits that can need an authorization: {with_auth}")
 
     settings = GeneratorSettings.load()
     rng = random.Random("synthea-check")
@@ -54,9 +61,11 @@ def main() -> None:
     print(f"  most common procedures: {dict(codes.most_common(8))}")
     for code in CHECKED_CODES:
         print(f"  lines with {code}: {codes[code]}")
-    missing = sorted(set(ERROR_TYPES) - set(errors))
-    if missing:
-        raise SystemExit(f"these errors never happen: {missing}")
+    total = sum(errors.values())
+    rare = [name for name in ERROR_TYPES if errors[name] < MIN_SHARE * total]
+    if rare:
+        raise SystemExit(f"less than {MIN_SHARE:.0%} of the errors: {rare}")
+    print(f"  every type of error is at least {MIN_SHARE:.0%} of the errors")
 
 
 if __name__ == "__main__":

@@ -32,8 +32,10 @@ from simulators.claim_generator.visits import (
     make_patient_id,
 )
 
-# Share of suitable visits that get one more procedure (see SyntheaVisits).
-_EXTRA_PROCEDURE_RATE = 0.4
+# How SyntheaVisits makes every type of error possible.
+_AUTH_VISIT_SHARE = 0.5
+_EXTRA_PROCEDURE_RATE = 0.8
+_AUTH_PROCEDURE_WEIGHT = 3
 
 
 def load_mapping() -> dict[str, Any]:
@@ -168,48 +170,78 @@ def load_visits(folder: str | Path) -> LoadedVisits:
     return LoadedVisits(visits, coverage)
 
 
+def special_procedures(visit: Visit) -> list[str]:
+    """Return the procedures this visit could add that need an authorization or a document."""
+    return [
+        code
+        for code, procedure in PROCEDURES.items()
+        if not procedure.is_plain and is_compatible(code, visit.diagnosis_codes)
+    ]
+
+
+def can_need_auth(visit: Visit) -> bool:
+    """Return True when a procedure that needs an authorization fits this visit."""
+    return any(PROCEDURES[code].requires_auth for code in special_procedures(visit))
+
+
+class _Cycle:
+    """Goes through visits in random order, again and again."""
+
+    def __init__(self, visits: list[Visit], rng: random.Random) -> None:
+        self._visits, self._rng = list(visits), rng
+        self._next = len(self._visits)
+        self.round = 0
+
+    def next(self) -> Visit:
+        if self._next == len(self._visits):
+            self.round += 1
+            self._next = 0
+            self._rng.shuffle(self._visits)
+        self._next += 1
+        return self._visits[self._next - 1]
+
+
 class SyntheaVisits:
-    """Goes through the Synthea visits in random order, again and again.
+    """Chooses Synthea visits for the claims.
 
-    Each time around, the visits belong to a new group of patients. Without
-    this, a small Synthea population would soon have several visits per day.
-
-    The mapped Synthea procedures almost never need an authorization or a
-    document, so 3 of the 8 types of error could never happen. Some visits
-    therefore get one more procedure that does, chosen for their diagnosis.
+    - Each time around, the visits belong to new patients. Without this, a small
+      Synthea population would soon have several visits per day.
+    - Most usable Synthea visits are check-ups and dialysis, and very few of their
+      mapped procedures need an authorization or a document. Three of the eight
+      types of error would then almost never happen. So some claims use a visit
+      whose diagnosis can need an authorization, and some visits get one more
+      procedure, chosen for their diagnosis. The mix of visits is therefore not
+      the one in Synthea.
     """
 
     def __init__(self, visits: list[Visit], rng: random.Random, run_id: str) -> None:
         if not visits:
             raise ValueError("the Synthea folder has no usable visits")
-        self._visits = list(visits)
         self._rng = rng
         self._run_id = run_id
-        self._round = 0
-        self._next = len(self._visits)
+        self._all = _Cycle(visits, rng)
+        with_auth = [visit for visit in visits if can_need_auth(visit)]
+        self._with_auth = _Cycle(with_auth, rng) if with_auth else None
 
     def _procedures(self, visit: Visit) -> tuple[str, ...]:
         codes = visit.procedure_codes
         if len(codes) >= MAX_LINES or any(not PROCEDURES[code].is_plain for code in codes):
             return codes
-        extra = [
-            code
-            for code, procedure in PROCEDURES.items()
-            if not procedure.is_plain and is_compatible(code, visit.diagnosis_codes)
-        ]
+        extra = special_procedures(visit)
         if not extra or self._rng.random() >= _EXTRA_PROCEDURE_RATE:
             return codes
-        return (*codes, self._rng.choice(extra))
+        weights = [
+            _AUTH_PROCEDURE_WEIGHT if PROCEDURES[code].requires_auth else 1 for code in extra
+        ]
+        return (*codes, self._rng.choices(extra, weights)[0])
 
     def next(self) -> Visit:
         """Return the next visit."""
-        if self._next == len(self._visits):
-            self._round += 1
-            self._next = 0
-            self._rng.shuffle(self._visits)
-        visit = self._visits[self._next]
-        self._next += 1
-        text = f"{self._run_id}:{self._round}:{visit.patient.patient_id}"
+        cycle, name = self._all, "all"
+        if self._with_auth and self._rng.random() < _AUTH_VISIT_SHARE:
+            cycle, name = self._with_auth, "auth"
+        visit = cycle.next()
+        text = f"{self._run_id}:{name}:{cycle.round}:{visit.patient.patient_id}"
         number = int(hashlib.sha256(text.encode("utf-8")).hexdigest(), 16) % 10_000_000
         patient_id = make_patient_id(number)
         plan = random.Random(f"plan:{patient_id}").choices(PLAN_TYPES, PLAN_WEIGHTS)[0]

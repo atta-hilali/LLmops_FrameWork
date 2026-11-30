@@ -1,6 +1,7 @@
 """Synthea data becomes clean visits, and the coverage report counts what is skipped."""
 
 import random
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -101,23 +102,27 @@ def test_each_round_uses_new_patients(folder):
     assert all(is_valid_patient_id(patient) for patient in first | second)
 
 
-def test_every_error_is_possible_and_exact_with_simple_synthea_visits():
-    # Like most Synthea visits, none of these needs an authorization or a document.
+def test_every_error_is_common_and_exact_with_realistic_synthea_visits():
+    # As in real Synthea data, almost all the visits are check-ups and dialysis.
+    # Only 1% can need an authorization, and none needs one or a document yet.
+    kinds = [("Z00.00", "99396")] * 600 + [("N18.6", "90935")] * 340 + [("I10", "99213")] * 50
+    kinds += [("M17.9", "99213"), ("M54.50", "99213")] * 5
     visits = [
-        Visit(Patient(f"p{number}", 55, ""), (diagnosis,), ("99213",), "synthea")
-        for number, diagnosis in enumerate(("M17.9", "M54.50", "I10", "E11.9", "J20.9") * 20)
+        Visit(Patient(f"p{number}", 55, ""), (diagnosis,), (procedure,), "synthea")
+        for number, (diagnosis, procedure) in enumerate(kinds)
     ]
     settings, rng = GeneratorSettings.load(), random.Random(7)
     generator = ClaimGenerator(settings, SyntheaVisits(visits, rng, "t").next, rng, "t")
-    found = set()
-    for i in range(3000):
+    found = Counter()
+    for i in range(4000):
         item = generator.next(datetime(2026, 3, 1, tzinfo=UTC) + timedelta(seconds=36 * i))
         injected = {error["error_type"] for error in item.truth["payload"]["errors"]}
         filed = datetime.fromisoformat(item.claim["event_time"]).date()
         exempt = settings.auth_exempt[item.claim["payer_id"]]
         assert find_errors(item.claim, filed, exempt) == injected - {"duplicate"}
-        found |= injected
-    assert found == set(ERROR_TYPES)
+        found.update(injected)
+    assert set(found) == set(ERROR_TYPES)
+    assert min(found.values()) >= 0.03 * sum(found.values()), found
 
 
 def test_empty_data_is_refused():

@@ -61,9 +61,15 @@ jobs:
           fi
 
   real-llm:
-    name: Prompt injection on the real LLM
+    name: Prompt injection on the real LLM (${{ matrix.prompt }})
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    # v1 is only here for comparison, so its failures do not fail the workflow.
+    continue-on-error: ${{ matrix.prompt == 'v1' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        prompt: [v1, v2]
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-python@v7.1.0
@@ -83,6 +89,8 @@ jobs:
           docker exec ollama ollama pull "$LLM_MODEL"
           docker image ls ollama-cpu
       - name: Attack the model
+        env:
+          PROMPT_VERSION: ${{ matrix.prompt }}
         run: |
           set -o pipefail
           pytest tests/integration -m integration -v -s --tb=short 2>&1 | tee test.log
@@ -91,4 +99,4 @@ jobs:
         run: |
           python .github/scripts/annotate.py \
             ${{ job.status == 'success' && 'notice' || 'error' }} \
-            "Prompt injection" test.log 150
+            "Prompt injection (${{ matrix.prompt }})" test.log 150

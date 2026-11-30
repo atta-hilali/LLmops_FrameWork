@@ -261,6 +261,29 @@ def check_claims(checks: Checks, found: Json, total: Json) -> None:
     )
 
 
+def check_health(checks: Checks) -> None:
+    """Check that every service is still healthy, so none crashed during the test."""
+    result = subprocess.run(
+        [sys.executable, "scripts/wait_for_stack.py", "1"],
+        cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )  # fmt: skip
+    last = result.stdout.strip().splitlines()[-1]
+    checks.true("every service is still healthy", result.returncode == 0, last)
+
+
+def show_response_times(found: Json, run_id: str) -> None:
+    """Compare the response times with the targets of cahier 5.7.
+
+    They are shown but cannot fail the test: the targets are for the computer of
+    cahier 12.1, and this test uses the fake LLM.
+    """
+    for group, target in (("without_llm", 3), ("with_llm", 15)):
+        times = found["response_times"].get(run_id, {}).get(group)
+        if times:
+            verdict = "met" if times["p95"] < target else "MISSED"
+            print(f"INFO  {run_id}, {group}: {times}. Target p95 under {target} s: {verdict}")
+
+
 def check_feedback(checks: Checks, found: Json, expected: Json) -> None:
     """Check that the latest decision of each prediction was kept."""
     checks.equal(
@@ -579,10 +602,16 @@ def test_failure(checks: Checks) -> None:
 def test_load(checks: Checks) -> None:
     """Send 100 claims per second for 5 minutes and measure the recovery."""
     start_jobs()
-    warmup = generate("warmup", "--count", "40", "--virtual-time")
-    wait_for_claims(warmup, minutes=12)
+    total = generate("warmup", "--count", "40", "--virtual-time")
+    wait_for_claims(total, minutes=12)
 
-    step("Send 100 claims per second for 5 minutes")
+    step("Normal load: send 20 claims per second for 3 minutes")
+    total = add(total, generate("steady", "--duration", "180"))
+    steady = wait_for_claims(total)
+    checks.true("normal load leaves no growing delay", steady <= 60, f"{steady:.0f} s")
+    show_response_times(report(), "steady")
+
+    step("Burst: send 100 claims per second for 5 minutes")
     stop, highest = threading.Event(), [0.0]
 
     def watch() -> None:
@@ -597,20 +626,35 @@ def test_load(checks: Checks) -> None:
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
     burst = generate("burst", "--burst", "--duration", "300")
+    slowest = prometheus("max_over_time(shield_stream_batch_duration_seconds[4m])")
     sent_rate = burst["claims"] / burst["seconds"]
     checks.true("the generator reached the rate", sent_rate >= 95, f"{sent_rate:.1f} per second")
 
     step("Wait until every claim is scored")
-    total = add(warmup, burst)
+    total = add(total, burst)
     recovery = wait_for_claims(total, minutes=30)
     stop.set()
     watcher.join()
     checks.true("the delay is gone within 5 minutes", recovery <= 300, f"{recovery:.0f} s")
-    check_claims(checks, report(), total)
+    found = report()
+    check_claims(checks, found, total)
+    show_response_times(found, "burst")
     print(f"INFO  most Kafka messages waiting for silver: {highest[0]:.0f}")
-    for row in prometheus("max_over_time(shield_stream_batch_duration_seconds[15m])"):
+    for row in slowest:
         query, seconds = row["metric"]["query"], float(row["value"][1])
-        print(f"INFO  slowest batch of {query}: {seconds:.1f} s")
+        print(f"INFO  slowest batch of {query} during the burst: {seconds:.1f} s")
+
+    # A lag of 0 could also mean that the metric does not work. SS1 reads at most
+    # 2,000 messages per batch, so with 6,000 waiting, the lag must be seen.
+    step("Check the lag metric: stop SS1, send 6,000 claims, then start it again")
+    run(*COMPOSE, "--profile", "jobs", "stop", "ss1")
+    total = add(total, generate("backlog", "--rate", "1000", "--count", "6000"))
+    run(*COMPOSE, "--profile", "jobs", "up", "-d", "--no-deps", "ss1")
+    wait_for_claims(total)
+    lag = prometheus('max_over_time(shield_stream_kafka_lag{query="ss1_claims_silver"}[10m])')
+    largest = max((float(row["value"][1]) for row in lag), default=0.0)
+    checks.true("the lag metric shows waiting messages", largest >= 2000, f"{largest:.0f}")
+    check_claims(checks, report(), total)
 
 
 TESTS = {"pipeline": test_pipeline, "failure": test_failure, "load": test_load}
@@ -622,6 +666,8 @@ def main() -> None:
         raise SystemExit(f"usage: python3 scripts/e2e.py {{{','.join(TESTS)}}}")
     checks = Checks()
     TESTS[sys.argv[1]](checks)
+    step("Check the services again")
+    check_health(checks)
     checks.finish()
 
 

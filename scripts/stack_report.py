@@ -12,6 +12,7 @@ import sys
 from collections import Counter
 from typing import Any
 
+import numpy as np
 import pandas as pd
 from confluent_kafka import Consumer, TopicPartition
 
@@ -29,9 +30,11 @@ TABLES = (
 )
 MAX_SHOWN = 5
 
+Message = tuple[str | None, str, int]
 
-def read_topic(topic: str) -> list[tuple[str | None, str]]:
-    """Read every message that is in a topic now, as (key, value)."""
+
+def read_topic(topic: str) -> list[Message]:
+    """Read every message that is in a topic now, as (key, value, time in ms)."""
     consumer = Consumer(
         {
             "bootstrap.servers": os.environ["KAFKA_BOOTSTRAP_SERVERS"],
@@ -59,7 +62,8 @@ def read_topic(topic: str) -> list[tuple[str | None, str]]:
                 raise RuntimeError(str(message.error()))
             key = message.key()
             value = message.value() or b""
-            messages.append((key.decode() if key else None, value.decode("utf-8", "replace")))
+            text = value.decode("utf-8", "replace")
+            messages.append((key.decode() if key else None, text, message.timestamp()[1]))
             number = message.partition()
             if number in ends and message.offset() + 1 >= ends[number]:
                 del ends[number]
@@ -78,10 +82,42 @@ def table_counts(options: dict[str, str] | None) -> dict[str, dict[str, int]]:
     return result
 
 
-def check_predictions(predictions: pd.DataFrame) -> dict[str, Any]:
+def response_times(claims: list[Message], predictions: list[Message]) -> dict[str, Any]:
+    """Measure the seconds from a claim to its prediction, both in Kafka, for each run.
+
+    This is the whole time seen by a user: waiting for SS1 and SS3, the model, the
+    LLM and the Delta writes. A message that was sent again does not count.
+    """
+    sent: dict[str, int] = {}
+    for key, _, time in claims:
+        if key is not None:
+            sent[key] = min(time, sent.get(key, time))
+    received: dict[str, tuple[int, bool]] = {}
+    for key, value, time in predictions:
+        if key is not None and (key not in received or time < received[key][0]):
+            used_llm = json.loads(value)["latency_ms"].get("llm") is not None
+            received[key] = (time, used_llm)
+
+    seconds: dict[tuple[str, str], list[float]] = {}
+    for key, (time, used_llm) in received.items():
+        if key in sent:
+            group = (key.split("-")[1], "with_llm" if used_llm else "without_llm")
+            seconds.setdefault(group, []).append((time - sent[key]) / 1000)
+    result: dict[str, Any] = {}
+    for (run, group), values in seconds.items():
+        p50, p95 = np.percentile(values, [50, 95])
+        result.setdefault(run, {})[group] = {
+            "claims": len(values),
+            "p50": round(float(p50), 1),
+            "p95": round(float(p95), 1),
+        }
+    return result
+
+
+def check_predictions(predictions: pd.DataFrame, received: list[Message]) -> dict[str, Any]:
     """Check each Kafka prediction against the contract and its saved row."""
     saved = {row["prediction_id"]: row for row in predictions.to_dict("records")}
-    messages = [json.loads(value) for _, value in read_topic("predictions")]
+    messages = [json.loads(value) for _, value, _ in received]
     invalid, different = [], []
     for message in messages:
         problems = validation_errors("prediction", message)
@@ -115,7 +151,8 @@ def check_predictions(predictions: pd.DataFrame) -> dict[str, Any]:
 
 def check_dead_letters(topic: str) -> dict[str, Any]:
     """Count the different dead letters, their reasons and the ones that are invalid."""
-    letters = [json.loads(v) for _, v in read_topic(topic + topics()["dead_letter"]["suffix"])]
+    found = read_topic(topic + topics()["dead_letter"]["suffix"])
+    letters = [json.loads(value) for _, value, _ in found]
     positions = {
         (x["source_topic"], x["source_partition"], x["source_offset"]): x for x in letters
     }
@@ -180,9 +217,11 @@ def main() -> None:
         labels = read_table(
             "gold.labeled_predictions", ["prediction_id", "feedback_decision"], options
         )
+        claims, received = read_topic("claims.submitted"), read_topic("predictions")
         report |= {
-            "kafka_predictions": check_predictions(predictions),
-            "claims_submitted_messages": len(read_topic("claims.submitted")),
+            "kafka_predictions": check_predictions(predictions, received),
+            "claims_submitted_messages": len(claims),
+            "response_times": response_times(claims, received),
             "dead_letters": {
                 topic: check_dead_letters(topic) for topic in topics()["dead_letter"]["sources"]
             },

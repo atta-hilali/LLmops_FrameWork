@@ -114,6 +114,32 @@ def response_times(claims: list[Message], predictions: list[Message]) -> dict[st
     return result
 
 
+def stage_times(options: dict[str, str] | None, received: list[Message]) -> dict[str, Any]:
+    """Split the response time into stages, and show the median of each, in seconds.
+
+    wait_for_ss1: from Kafka to the start of the SS1 batch
+    ss1_and_wait_for_ss3: from there until SS3 saves the prediction. It includes the
+        SS1 batch, the wait for SS3, the model and the LLM.
+    publish: from there until the prediction is in Kafka
+    """
+    claims = read_table("silver.claims", ["claim_id", "kafka_timestamp", "ingest_time"], options)
+    scored = read_table("silver.predictions", ["claim_id", "scored_at"], options)
+    first: dict[str, int] = {}
+    for key, _, time in received:
+        if key is not None:
+            first[key] = min(time, first.get(key, time))
+    frame = claims.merge(scored, on="claim_id")
+    frame["published"] = pd.to_datetime(frame["claim_id"].map(first), unit="ms", utc=True)
+    stages = {
+        "wait_for_ss1": frame["ingest_time"] - frame["kafka_timestamp"],
+        "ss1_and_wait_for_ss3": frame["scored_at"] - frame["ingest_time"],
+        "publish": frame["published"] - frame["scored_at"],
+    }
+    seconds = pd.DataFrame({name: value.dt.total_seconds() for name, value in stages.items()})
+    medians = seconds.groupby(frame["claim_id"].str.split("-").str[1]).median().round(1)
+    return medians.to_dict("index")
+
+
 def check_predictions(predictions: pd.DataFrame, received: list[Message]) -> dict[str, Any]:
     """Check each Kafka prediction against the contract and its saved row."""
     saved = {row["prediction_id"]: row for row in predictions.to_dict("records")}
@@ -222,6 +248,7 @@ def main() -> None:
             "kafka_predictions": check_predictions(predictions, received),
             "claims_submitted_messages": len(claims),
             "response_times": response_times(claims, received),
+            "stage_times": stage_times(options, received),
             "dead_letters": {
                 topic: check_dead_letters(topic) for topic in topics()["dead_letter"]["sources"]
             },

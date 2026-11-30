@@ -282,6 +282,7 @@ def show_response_times(found: Json, run_id: str) -> None:
         if times:
             verdict = "met" if times["p95"] < target else "MISSED"
             print(f"INFO  {run_id}, {group}: {times}. Target p95 under {target} s: {verdict}")
+    print(f"INFO  {run_id}, median seconds in each stage: {found['stage_times'].get(run_id)}")
 
 
 def check_feedback(checks: Checks, found: Json, expected: Json) -> None:
@@ -626,7 +627,11 @@ def test_load(checks: Checks) -> None:
     watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
     burst = generate("burst", "--burst", "--duration", "300")
-    slowest = prometheus("max_over_time(shield_stream_batch_duration_seconds[4m])")
+    # The Pushgateway keeps the last value of idle queries, so old values are left out.
+    slowest = prometheus(
+        "max_over_time(shield_stream_batch_duration_seconds[4m]) "
+        "and on (job, query) (time() - push_time_seconds < 60)"
+    )
     sent_rate = burst["claims"] / burst["seconds"]
     checks.true("the generator reached the rate", sent_rate >= 95, f"{sent_rate:.1f} per second")
 

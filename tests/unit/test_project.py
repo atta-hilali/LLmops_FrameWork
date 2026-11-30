@@ -102,6 +102,15 @@ def test_every_long_running_service_is_checked():
             assert "healthcheck" in service or name in ("minio", "ollama"), name
 
 
+def test_spark_master_and_workers_use_options_they_understand():
+    # They refuse "--option=value". A worker even uses it as the master's address.
+    services = compose()["services"]
+    for name in ("spark-master", "spark-worker-1", "spark-worker-2"):
+        options = [str(item) for item in services[name]["command"] if str(item).startswith("--")]
+        assert options
+        assert not any("=" in option for option in options), name
+
+
 def test_only_the_simulators_receive_the_truth_password():
     for name, service in compose()["services"].items():
         settings = " ".join(service.get("environment", {}))

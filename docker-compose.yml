@@ -159,6 +159,7 @@ services:
       retries: 20
 
   # --- Spark cluster ---
+  # Unlike spark-submit, the master and the workers do not accept "--option=value".
   spark-master:
     <<: *spark-image
     hostname: spark-master
@@ -166,9 +167,12 @@ services:
     command:
       - /opt/spark/bin/spark-class
       - org.apache.spark.deploy.master.Master
-      - --host=spark-master
-      - --port=7077
-      - --webui-port=8080
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
     ports: ["127.0.0.1:8080:8080"]
     healthcheck: &spark-health
       test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
@@ -183,9 +187,12 @@ services:
     command:
       - /opt/spark/bin/spark-class
       - org.apache.spark.deploy.worker.Worker
-      - --cores=${SPARK_WORKER_CORES}
-      - --memory=${SPARK_WORKER_MEMORY}
-      - --webui-port=8080
+      - --cores
+      - ${SPARK_WORKER_CORES}
+      - --memory
+      - ${SPARK_WORKER_MEMORY}
+      - --webui-port
+      - "8080"
       - spark://spark-master:7077
     volumes:
       - checkpoints:/checkpoints

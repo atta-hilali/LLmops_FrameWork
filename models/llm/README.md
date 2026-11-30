@@ -3,6 +3,10 @@
 Explains why a payer could deny a claim. It returns an explanation only if every
 piece of evidence is an exact copy from the claim. Otherwise, it abstains.
 
+**Only the evidence, categories and line IDs are checked.** The text of the reason
+and the suggested fix can contain false details, even from the clinical note, so
+reviewers must rely on the evidence.
+
 | Request | Result |
 |---|---|
 | `POST /explain` | One explanation, or an abstention with its reason |

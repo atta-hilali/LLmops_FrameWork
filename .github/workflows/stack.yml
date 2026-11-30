@@ -1,0 +1,94 @@
+name: Full stack
+
+# Builds every image, starts the whole stack and tests it, then attacks the real
+# LLM. It is separate from ci.yml because it takes much longer.
+
+on:
+  push:
+    branches: [atta]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    name: Stack test (${{ matrix.test }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [pipeline, failure, load]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Free disk space and show the computer
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          nproc; free -h; df -h /
+      - name: Create the settings
+        # These passwords only exist on this temporary computer. The fake LLM gives
+        # fixed answers, so this test does not depend on the speed of a real model.
+        run: |
+          sed -e "s/=change-me/=ci-$(openssl rand -hex 8)/" \
+              -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' \
+              -e 's/^LLM_BACKEND=.*/LLM_BACKEND=fake/' .env.example > .env
+      - name: Build and start the stack
+        run: |
+          set -o pipefail
+          make up 2>&1 | tee up.log
+      - name: Run the test
+        run: |
+          set -o pipefail
+          python3 -u scripts/e2e.py ${{ matrix.test }} 2>&1 | tee test.log
+      - name: Show the containers and the memory
+        if: always()
+        run: |
+          docker compose --profile '*' ps --all
+          docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}'
+      - name: Show the results
+        if: always()
+        run: |
+          level=${{ job.status == 'success' && 'notice' || 'error' }}
+          if [ -f test.log ]; then
+            python3 .github/scripts/annotate.py "$level" "Stack test: ${{ matrix.test }}" test.log 150
+          else
+            python3 .github/scripts/annotate.py "$level" "Starting the stack" up.log 120
+          fi
+
+  real-llm:
+    name: Prompt injection on the real LLM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "requirements/*.txt"
+      - name: Install
+        run: pip install -r requirements/app.txt -r requirements/dev.txt
+      - name: Start Ollama and download the model
+        run: |
+          set -eu
+          set -a; . ./.env.example; set +a
+          docker build --quiet -t ollama-cpu infra/ollama
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama-cpu
+          for _ in $(seq 30); do docker exec ollama ollama list && break; sleep 2; done
+          docker exec ollama ollama pull "$LLM_MODEL"
+          docker image ls ollama-cpu
+      - name: Attack the model
+        run: |
+          set -o pipefail
+          pytest -m integration -v -s --tb=short 2>&1 | tee test.log
+      - name: Show the results
+        if: always()
+        run: |
+          python .github/scripts/annotate.py \
+            ${{ job.status == 'success' && 'notice' || 'error' }} \
+            "Prompt injection" test.log 150

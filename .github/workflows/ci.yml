@@ -49,6 +49,27 @@ jobs:
             ${{ job.status == 'success' && 'notice' || 'error' }} \
             "Test results" pytest.log ${{ job.status == 'success' && '12' || '160' }}
 
+  config:
+    name: Docker Compose, Prometheus and alert tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Check the Compose file
+        run: docker compose --env-file .env.example --profile '*' config --quiet
+      - name: Check Prometheus and test the alerts
+        run: |
+          set -o pipefail
+          set -a; . ./.env.example; set +a
+          promtool() {
+            docker run --rm -v "$PWD/monitoring/prometheus:/config:ro" -w /config               --entrypoint promtool "$PROMETHEUS_IMAGE" "$@"
+          }
+          { promtool check config prometheus.yml && promtool test rules alerts_test.yml; }             2>&1 | tee alerts.log
+      - name: Show the results
+        if: always()
+        run: |
+          python3 .github/scripts/annotate.py             ${{ job.status == 'success' && 'notice' || 'error' }} "Alert tests" alerts.log 60
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-24.04

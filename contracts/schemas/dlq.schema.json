@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "denial-shield/dlq/1.0",
+  "title": "Dead-letter message (topics <topic>.dlq)",
+  "description": "Delivered at least once: deduplicate on source_topic, source_partition, source_offset.",
+  "type": "object",
+  "required": [
+    "schema_version", "source_topic", "source_partition",
+    "source_offset", "reasons", "failed_at"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "source_topic": {"type": "string", "minLength": 1},
+    "source_partition": {"type": "integer", "minimum": 0},
+    "source_offset": {"type": "integer", "minimum": 0},
+    "source_key": {"type": ["string", "null"]},
+    "reasons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "raw_value": {"type": ["string", "null"]},
+    "failed_at": {"type": "string", "minLength": 1}
+  }
+}

@@ -1,0 +1,54 @@
+# Feature contract between SS2 (Person B, writes gold.features_current),
+# SS3 (Person A, reads it) and the risk model (Person B, trained on model_inputs).
+version: "f-1.0"
+
+# gold.features_current is a long table: one row per (feature_name, entity_key).
+# entity_key joins its parts with "|", for example "PAYER-B|72148".
+# default is the value SS3 uses when there is no row for a claim.
+streaming_features:
+  payer_proc_denial_rate_7d:
+    entity_key: [payer_id, procedure_code]
+    window: 7 days sliding every 1 day
+    per_line: max        # a claim has several lines: SS3 keeps the highest rate
+    default: 0.0
+  payer_carc_count_1d:
+    entity_key: [payer_id, carc]
+    window: 1 day tumbling
+    used_by_scoring: false   # a claim has no CARC before the payer answers
+    default: 0.0
+  provider_error_rate_30d:
+    entity_key: [provider_id]
+    window: 30 days sliding every 1 day
+    default: 0.0
+  payer_claim_volume_1h:
+    entity_key: [payer_id]
+    window: 1 hour tumbling
+    default: 0.0
+  patient_claims_30d:
+    entity_key: [patient_id]
+    window: 30 days sliding every 1 day
+    default: 0.0
+  avg_days_to_answer_7d:
+    entity_key: [payer_id]
+    window: 7 days sliding every 1 day
+    default: 0.0
+
+# Exact columns, in order, passed to the risk model. All are DOUBLE and never null.
+# The model returns one DOUBLE per row: the denial probability, 0 to 1.
+model_inputs:
+  - patient_age
+  - line_count
+  - total_units
+  - total_charge
+  - max_line_charge
+  - diagnosis_count
+  - attachment_count
+  - note_length
+  - days_to_submit
+  - has_prior_auth
+  - auth_valid_on_service_date
+  - payer_proc_denial_rate_7d
+  - provider_error_rate_30d
+  - payer_claim_volume_1h
+  - patient_claims_30d
+  - avg_days_to_answer_7d

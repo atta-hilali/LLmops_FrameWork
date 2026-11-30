@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "denial-shield/feedback/1.0",
+  "title": "Reviewer feedback message (topic review.feedback)",
+  "type": "object",
+  "required": [
+    "schema_version", "feedback_id", "prediction_id", "claim_id",
+    "event_time", "reviewer_id", "decision"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "feedback_id": {"type": "string", "minLength": 1},
+    "prediction_id": {"type": "string", "minLength": 1},
+    "claim_id": {"type": "string", "minLength": 1},
+    "event_time": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+    },
+    "reviewer_id": {"type": "string", "minLength": 1},
+    "decision": {"enum": ["accepted", "edited", "rejected"]},
+    "corrected_category": {
+      "enum": [
+        "documentation", "coding", "eligibility_coverage", "prior_authorization",
+        "duplicate", "timely_filing", "pricing_contract", "administrative", "unknown", null
+      ]
+    },
+    "corrected_reason": {"type": ["string", "null"]},
+    "comment": {"type": ["string", "null"]}
+  }
+}

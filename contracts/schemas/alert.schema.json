@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "denial-shield/alert/1.0",
+  "title": "Alert message (topic alerts)",
+  "type": "object",
+  "required": [
+    "schema_version", "alert_id", "alert_type", "event_time", "payer_id", "feature",
+    "value", "threshold", "change", "message", "retrain_requested"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "alert_id": {"type": "string", "minLength": 1},
+    "alert_type": {
+      "enum": ["input_drift", "prediction_drift", "label_drift", "quality_drift", "data_volume"]
+    },
+    "event_time": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+    },
+    "payer_id": {"type": "string", "minLength": 1, "description": "A payer, or ALL"},
+    "feature": {"type": "string", "minLength": 1},
+    "value": {"type": "number"},
+    "baseline": {"type": ["number", "null"]},
+    "threshold": {"type": "number"},
+    "change": {"type": "number", "description": "Size of the change"},
+    "support": {"type": ["integer", "null"], "minimum": 0},
+    "message": {"type": "string", "minLength": 1},
+    "retrain_requested": {"type": "boolean"}
+  },
+  "if": {"properties": {"alert_type": {"enum": ["input_drift", "prediction_drift"]}}},
+  "then": {"properties": {"retrain_requested": {"const": false}}}
+}

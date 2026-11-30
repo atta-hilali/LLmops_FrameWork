@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "denial-shield/release_bundle/1.0",
+  "title": "Release bundle: every version needed to reproduce one release",
+  "description": "gate_decision is filled by the gate run itself, so it is absent until then. Use llm_adapter_version = 'base' when no LoRA adapter is used.",
+  "type": "object",
+  "required": [
+    "schema_version", "risk_model_name", "risk_model_version", "llm_base",
+    "llm_adapter_version", "prompt_version", "features_version", "taxonomy_version",
+    "dataset_version", "code_commit", "image_tag", "evaluation_report"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "risk_model_name": {"type": "string"},
+    "risk_model_version": {"type": "string"},
+    "llm_base": {"type": "string"},
+    "llm_adapter_version": {"type": "string"},
+    "prompt_version": {"type": "string"},
+    "features_version": {"type": "string"},
+    "taxonomy_version": {"type": "string"},
+    "dataset_version": {"type": "string"},
+    "code_commit": {"type": "string"},
+    "image_tag": {"type": "string"},
+    "evaluation_report": {"type": "string", "description": "Path or URI of the report"},
+    "gate_decision": {"enum": ["pass", "fail"]}
+  }
+}

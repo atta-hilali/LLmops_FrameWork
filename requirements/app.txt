@@ -1,0 +1,15 @@
+# Python libraries for the non-Spark services: claim generator, LLM service,
+# drift monitor, release tools. Python 3.11. Every version is exact.
+confluent-kafka==2.16.2
+deltalake==1.7.0
+fastapi==0.165.0
+httpx==0.29.0
+jsonschema==4.26.0
+minio==7.2.20
+numpy==2.4.6
+pandas==2.3.3
+prometheus-client==0.26.0
+pyarrow==26.0.1
+pydantic==2.14.4
+PyYAML==6.0.4
+uvicorn==0.55.0

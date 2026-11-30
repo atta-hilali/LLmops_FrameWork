@@ -1,0 +1,12 @@
+# Python libraries installed in the Spark image (driver and executors).
+# PySpark itself comes from the Spark distribution in that image.
+# scikit-learn and xgboost-cpu let executors load Person B's "shield-risk" model.
+httpx==0.29.0
+mlflow-skinny==3.18.0
+numpy==2.4.6
+pandas==2.3.3
+prometheus-client==0.26.0
+pyarrow==26.0.1
+PyYAML==6.0.4
+scikit-learn==1.9.1
+xgboost-cpu==3.2.0

@@ -12,6 +12,7 @@ import yaml
 import contracts
 from infra.kafka.create_topics import topic_settings
 from infra.minio.init import LAKE_BUCKETS, TRUTH_BUCKET, accounts
+from scripts.wait_for_stack import status
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -80,6 +81,32 @@ def test_the_same_package_never_has_two_versions():
 
 
 # --- Docker ---
+
+
+def test_mlflow_uses_the_database_driver_that_is_installed():
+    command = " ".join(compose()["services"]["mlflow"]["command"])
+    assert "postgresql+psycopg2://" in command
+    assert "psycopg2-binary==" in read("infra/mlflow/Dockerfile")
+
+
+@pytest.mark.parametrize(
+    ("service", "state", "health", "code", "expected"),
+    [
+        ("kafka", "running", "healthy", 0, "ready"),
+        ("mlflow", "running", "", 0, "waiting"),  # it has just restarted after a crash
+        ("mlflow", "running", "starting", 0, "waiting"),
+        ("mlflow", "running", "unhealthy", 0, "waiting"),
+        ("mlflow", "restarting", "", 1, "waiting"),
+        ("mlflow", "exited", "", 1, "failed"),
+        ("ss1", "running", "", 0, "ready"),  # the jobs have no health check
+        ("kafka-init", "exited", "", 0, "ready"),
+        ("kafka-init", "exited", "", 1, "failed"),
+        ("kafka-init", "running", "", 0, "waiting"),
+    ],
+)
+def test_a_service_is_only_ready_when_it_is_healthy(service, state, health, code, expected):
+    container = {"Service": service, "State": state, "Health": health, "ExitCode": code}
+    assert status(container) == expected
 
 
 def test_every_compose_variable_is_documented():

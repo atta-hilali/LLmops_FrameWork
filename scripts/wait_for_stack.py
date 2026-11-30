@@ -1,7 +1,8 @@
 """Waits until every container is ready, or shows the logs of the one that failed.
 
-Setup steps must finish without an error. Other services must be running, and
-healthy if they have a health check.
+Setup steps must finish without an error. Services must be healthy. Being
+"running" is not enough: a service that keeps crashing is also running for a
+moment after each restart, before its first health check.
 
 Usage: python3 scripts/wait_for_stack.py [MINUTES]
 """
@@ -15,6 +16,7 @@ import time
 from typing import Any
 
 SETUP_STEPS = frozenset({"kafka-init", "minio-init", "lake-init", "ollama-pull"})
+NO_HEALTH_CHECK = frozenset({"ss1", "ss2", "ss3", "ss4", "ss5", "ss6", "drift-monitor"})
 
 
 def parse(output: str) -> list[dict[str, Any]]:
@@ -34,7 +36,7 @@ def status(container: dict[str, Any]) -> str:
         return "waiting"
     if state in ("exited", "dead"):
         return "failed"
-    if state == "running" and health in ("", "healthy"):
+    if state == "running" and (health == "healthy" or container["Service"] in NO_HEALTH_CHECK):
         return "ready"
     return "waiting"
 

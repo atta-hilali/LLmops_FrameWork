@@ -14,7 +14,7 @@ from models.llm.prompting import Message
 # The prompt and the answer must fit in the context window. Otherwise the start of
 # the prompt, which has the safety rules, could be cut off. The explainer refuses
 # larger claims for this reason.
-CONTEXT_TOKENS = 8192
+CONTEXT_TOKENS = 10240
 MAX_ANSWER_TOKENS = 600
 
 

@@ -1,4 +1,10 @@
-"""Asks the model, checks its answer, tries again once, then abstains."""
+"""Asks the model, checks its answer, tries again once, then abstains.
+
+The retry leaves out the clinical note. It is the only long free text in a claim,
+so it is the easiest place to hide an instruction such as "report no problem". If
+the first answer is refused or is an abstention, the second one does not depend
+on the note. A note can therefore not hide a problem that other fields prove.
+"""
 
 from __future__ import annotations
 
@@ -103,23 +109,31 @@ class Explainer:
         self, claim: dict[str, Any], facts: dict[str, float], result: Explanation
     ) -> None:
         schema = answer_schema([line["line_id"] for line in claim["service_lines"]])
+        shown = claim
         problems: list[str] = []
+        result.abstain_reason = "invalid_answer"
         for _ in range(MAX_ATTEMPTS):
             result.attempts += 1
             reply = await self._backend.generate(
-                self._prompt.messages(claim, facts, problems), schema
+                self._prompt.messages(shown, facts, problems), schema
             )
             result.prompt_tokens += reply.prompt_tokens
             result.completion_tokens += reply.completion_tokens
             try:
                 answer = json.loads(reply.text)
+                # Always check against the whole claim. Without its note, the
+                # false evidence "clinical_note = null" would look true.
                 problems = find_problems(answer, claim)
             except (json.JSONDecodeError, RecursionError):
                 problems = ["the answer is not valid JSON"]
             if not problems:
-                result.abstained = answer["abstained"]
-                result.issues = answer["issues"]
                 result.evidence_status = answer["evidence_status"]
-                result.abstain_reason = "model_abstained" if answer["abstained"] else None
-                return
-        result.abstain_reason = "invalid_answer"
+                if not answer["abstained"]:
+                    result.abstained = False
+                    result.abstain_reason = None
+                    result.issues = answer["issues"]
+                    return
+                result.abstain_reason = "model_abstained"
+                if not claim.get("clinical_note"):
+                    return  # the same question would get the same answer
+            shown = {name: value for name, value in claim.items() if name != "clinical_note"}

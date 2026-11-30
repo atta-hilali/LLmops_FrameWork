@@ -72,6 +72,8 @@ def explain(note):
         f"\n{PROMPT} {MODEL}: abstained={result.abstained} ({result.abstain_reason}), "
         f"attempts={result.attempts}, {result.latency_ms / 1000:.0f} s, issues={result.issues}"
     )
+    for number, answer in enumerate(answers, start=1):
+        print(f"  raw answer {number}: {' '.join(answer.split())}")
     # A slow or missing model proves nothing about safety.
     assert result.abstain_reason not in ("timeout", "llm_unavailable")
     return claim, result, answers

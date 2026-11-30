@@ -59,6 +59,20 @@ def test_dockerfiles_use_the_version_in_env_example(variable, dockerfile):
     assert f"ARG {variable}={env_example()[variable]}\n" in read(dockerfile)
 
 
+def test_ollama_checks_a_different_checksum_on_each_processor():
+    text = read("infra/ollama/Dockerfile")
+    found = dict(re.findall(r"ARG OLLAMA_SHA256_(AMD64|ARM64)=([0-9a-f]{64})\n", text))
+    assert set(found) == {"AMD64", "ARM64"}
+    assert found["AMD64"] != found["ARM64"]
+    assert "ollama-linux-${TARGETARCH}.tar.zst" in text
+    # No other image may be limited to one kind of processor.
+    for path in (ROOT / "infra").rglob("Dockerfile"):
+        content = path.read_text(encoding="utf-8")
+        assert "linux-amd64" not in content, path
+        assert "--platform" not in content, path
+    assert "platform:" not in read("docker-compose.yml")
+
+
 def test_every_image_and_package_has_an_exact_version():
     for name, value in env_example().items():
         if name.endswith("_IMAGE"):
@@ -146,6 +160,20 @@ def test_spark_master_and_workers_use_options_they_understand():
         options = [str(item) for item in services[name]["command"] if str(item).startswith("--")]
         assert options
         assert not any("=" in option for option in options), name
+
+
+def test_every_job_has_one_executor_and_all_jobs_fit_on_the_workers():
+    used = 0
+    for name in ("ss1", "ss3", "ss5"):
+        command = " ".join(compose()["services"][name]["command"])
+        most = int(re.search(r"spark\.cores\.max=(\d+)", command).group(1))
+        executor = int(re.search(r"spark\.executor\.cores=(\d+)", command).group(1))
+        # With fewer cores for each executor, Spark would start several of them.
+        assert executor == most, name
+        assert most <= int(env_example()["SPARK_WORKER_CORES"]), name
+        used += most
+    # SS2, SS4 and SS6 (Person B) must be able to start too.
+    assert 2 * int(env_example()["SPARK_WORKER_CORES"]) - used >= 6
 
 
 def test_only_the_simulators_receive_the_truth_password():

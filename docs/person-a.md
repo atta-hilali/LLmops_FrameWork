@@ -98,7 +98,9 @@ and a new version number.
    `trigger_seconds` and `checkpoint_root`. Start queries with `start_query` and
    write them with `append_once`, or with a MERGE that can run twice.
 4. Add each job to `docker-compose.yml`, like `ss1`, and to the `spark-drivers`
-   targets in `monitoring/prometheus/prometheus.yml`.
+   targets in `monitoring/prometheus/prometheus.yml`. Give `spark.executor.cores` the
+   same value as `spark.cores.max`, so the job has one executor. Six task slots and
+   3 GB of executor memory are free for SS2, SS4 and SS6.
 5. SS1 saves a claim just before its service lines, so a claim can be visible for a
    moment without rows in `silver.service_lines`. The lines inside `silver.claims`
    (column `service_lines`) are always complete.

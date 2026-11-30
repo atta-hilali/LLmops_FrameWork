@@ -606,11 +606,18 @@ def test_load(checks: Checks) -> None:
     total = generate("warmup", "--count", "40", "--virtual-time")
     wait_for_claims(total, minutes=12)
 
+    # Java gets faster as it runs. The first minutes are shown too, not hidden.
+    step("Just after the start: send 20 claims per second for 2 minutes")
+    total = add(total, generate("startup", "--duration", "120"))
+    wait_for_claims(total)
+
     step("Normal load: send 20 claims per second for 3 minutes")
     total = add(total, generate("steady", "--duration", "180"))
     steady = wait_for_claims(total)
     checks.true("normal load leaves no growing delay", steady <= 60, f"{steady:.0f} s")
-    show_response_times(report(), "steady")
+    found = report()
+    show_response_times(found, "startup")
+    show_response_times(found, "steady")
 
     step("Burst: send 100 claims per second for 5 minutes")
     stop, highest = threading.Event(), [0.0]

@@ -20,6 +20,7 @@ from streaming.ss3_scoring.transforms import ServingPlan
 CONFIG = {
     "cascade_threshold": 0.5,
     "canary_percent": 20,
+    "max_bytes_per_trigger": "512k",
     "llm": {
         "url": "http://unused",
         "max_parallel": 8,
@@ -233,16 +234,17 @@ def pipeline(spark, lake, tmp_path, monkeypatch):
                 raise RuntimeError("Kafka is down")
             self.published.append([json.loads(row["value"]) for row in messages.collect()])
 
-        def run(self, registry):
-            source = (
-                spark.readStream.format("delta")
-                .option("maxFilesPerTrigger", 1)
-                .load(table_uri("silver.claims"))
-            )
-
-            def write(batch, batch_id):
-                job.score_batch(batch, batch_id, registry, CONFIG, self.publish)
-
+        def run(self, registry, one_file_per_batch=True):
+            """Run the job's own batch function, as after a (re)start."""
+            if one_file_per_batch:
+                source = (
+                    spark.readStream.format("delta")
+                    .option("maxFilesPerTrigger", 1)
+                    .load(table_uri("silver.claims"))
+                )
+            else:
+                source = job.read_claims(spark, CONFIG)
+            write = job.batch_writer(registry, CONFIG, self.publish)
             run_stream(source, tmp_path / "checkpoint", write)
 
     result = Pipeline()
@@ -312,6 +314,59 @@ def test_retry_after_a_kafka_failure_publishes_the_saved_answer(pipeline, lake):
     assert len(row) == len(message) == 1
     assert message[0]["versions"]["llm"] == row[0]["llm_version"] == "llm-answer-1"
     assert message[0]["versions"]["risk_model"] == "bootstrap-0"
+
+
+def test_retry_after_a_crash_in_a_later_batch_is_found_too(pipeline, lake):
+    """The table is only checked in the first batch after a start."""
+    pipeline.add(examples.CLAIM)
+    pipeline.add({**examples.CLAIM, "claim_id": "C-2"})
+    real_publish = pipeline.publish
+    calls = []
+
+    def fail_second(messages):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("Kafka is down")
+        real_publish(messages)
+
+    pipeline.publish = fail_second
+    with pytest.raises(Exception, match="Kafka is down"):
+        pipeline.run(Registry())
+    pipeline.publish = real_publish
+    pipeline.run(Registry(champion=0.99))
+
+    assert len(pipeline.llm_calls) == 2  # the second batch was not scored again
+    assert lake("silver.predictions").count() == 2
+    published = [message for batch in pipeline.published for message in batch]
+    assert sorted(message["claim_id"] for message in published) == ["C-000123", "C-2"]
+    assert {message["versions"]["risk_model"] for message in published} == {"bootstrap-0"}
+
+
+def test_crash_before_the_save_scores_the_batch_again(pipeline, lake, monkeypatch):
+    pipeline.add(examples.CLAIM)
+
+    def crash(df, table, query_id, batch_id):
+        raise RuntimeError("simulated crash")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(job, "append_once", crash)
+        with pytest.raises(Exception, match="simulated crash"):
+            pipeline.run(Registry())
+    assert lake("silver.predictions").count() == 0
+    assert pipeline.published == []
+    pipeline.run(Registry())
+    assert lake("silver.predictions").count() == 1
+    assert len(pipeline.published) == 1
+
+
+def test_scoring_catches_up_with_many_small_files(pipeline, lake):
+    """With one file per batch, SS3 could never catch up with SS1."""
+    for number in range(8):
+        pipeline.add(safe_claim(f"C-{number}"))
+    pipeline.run(Registry(), one_file_per_batch=False)
+    rows = lake("silver.predictions").select("claim_id", "batch_id").collect()
+    assert sorted(row["claim_id"] for row in rows) == [f"C-{n}" for n in range(8)]
+    assert len({row["batch_id"] for row in rows}) == 1
 
 
 def test_shadow_rows_have_both_scores_and_a_reload_needs_no_restart(pipeline, lake):

@@ -1,8 +1,12 @@
 kafka_bootstrap_servers: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
 checkpoint_root: ${CHECKPOINT_ROOT:-/checkpoints}
-trigger_seconds: 5
-# SS1 writes one file of at most 2,000 claims per batch, so this limits a batch too.
-max_files_per_trigger: 1
+trigger_seconds: 5          # cahier 5.5; the alerts use this value
+# Every claim waits for this query too, so it runs more often.
+scoring_trigger_seconds: ${SS3_TRIGGER_S:-1}
+# About 2,000 claims: 2,000 claims use about 450 KB. Delta can go over this by one
+# file. The limit is not a number of files. With one file per batch, SS3 could never
+# catch up, because SS1 writes new files as fast as SS3 reads them.
+max_bytes_per_trigger: 512k
 predictions_topic: predictions
 
 model_name: shield-risk

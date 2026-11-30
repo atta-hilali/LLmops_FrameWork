@@ -21,8 +21,14 @@ def start_query(
     name: str,
     write: Callable[[DataFrame, int], None],
     config: dict[str, Any],
+    trigger_seconds: float | None = None,
 ) -> StreamingQuery:
-    """Start a query with its own checkpoint: <checkpoint_root>/<job>/<query>."""
+    """Start a query with its own checkpoint: <checkpoint_root>/<job>/<query>.
+
+    ``trigger_seconds`` replaces the interval of the job for this query. The
+    alerts still use the interval of the job.
+    """
+    seconds = config["trigger_seconds"] if trigger_seconds is None else trigger_seconds
     writer = (
         df.writeStream.queryName(f"{job}_{name}")
         .option("checkpointLocation", f"{config['checkpoint_root']}/{job}/{name}")
@@ -30,4 +36,4 @@ def start_query(
     )
     if replay_mode():
         return writer.trigger(availableNow=True).start()
-    return writer.trigger(processingTime=f"{config['trigger_seconds']} seconds").start()
+    return writer.trigger(processingTime=f"{seconds} seconds").start()

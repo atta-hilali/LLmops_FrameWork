@@ -54,16 +54,17 @@ def write_claims(batch: DataFrame, batch_id: int) -> None:
     """Write one micro-batch of claims and their lines.
 
     ``persist`` is required: without it, each write would run the deduplication
-    again. There is one file per batch, so SS3 reads at most one batch at a time.
+    again. Claims are written first, so SS3 can start sooner: it uses the lines
+    inside the claim. After a crash between the two writes, the retry adds the
+    missing lines.
     """
     batch = batch.coalesce(1).persist()
     try:
         query_id = current_query_id(batch)
+        append_once(batch, "silver.claims", query_id, batch_id)
         append_once(
             transforms.silver_service_lines(batch), "silver.service_lines", query_id, batch_id
         )
-        # SS3 reads this table, so it is written last, when the lines are ready.
-        append_once(batch, "silver.claims", query_id, batch_id)
     finally:
         batch.unpersist()
 
@@ -119,6 +120,7 @@ def start(spark: SparkSession, config: dict[str, Any]) -> list[StreamingQuery]:
                 f"{name}_silver",
                 write_silver,
                 config,
+                config.get(f"{name}_silver_trigger_seconds"),
             )
         )
     return queries

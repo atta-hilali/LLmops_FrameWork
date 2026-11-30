@@ -193,17 +193,17 @@ def test_crash_between_two_tables_loses_and_doubles_nothing(spark, lake, tmp_pat
     source.add(kafka_rows([claim("C-1"), claim("C-2")]))
     real_append = job.append_once
 
-    def crash_on_claims(df, table, query_id, batch_id):
-        if table == "silver.claims":
+    def crash_on_lines(df, table, query_id, batch_id):
+        if table == "silver.service_lines":
             raise RuntimeError("simulated crash")
         real_append(df, table, query_id, batch_id)
 
     with monkeypatch.context() as patch:
-        patch.setattr(job, "append_once", crash_on_claims)
+        patch.setattr(job, "append_once", crash_on_lines)
         with pytest.raises(Exception, match="simulated crash"):
             run_stream(claims_query(source), tmp_path / "checkpoint", job.write_claims)
-    assert lake("silver.service_lines").count() == 4  # saved before the crash
-    assert lake("silver.claims").count() == 0
+    assert lake("silver.claims").count() == 2  # saved before the crash
+    assert lake("silver.service_lines").count() == 0
 
     run_stream(claims_query(source), tmp_path / "checkpoint", job.write_claims)
     assert lake("silver.service_lines").count() == 4

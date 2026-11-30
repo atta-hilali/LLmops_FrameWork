@@ -34,6 +34,9 @@ def test_job_settings_match_the_cahier():
         assert config["trigger_seconds"] == 5
     ss1, ss3 = load_config(JOBS["ss1"], env={}), load_config(JOBS["ss3"], env={})
     assert (ss1["watermark"], ss1["max_offsets_per_trigger"]) == ("1 day", 2000)
+    # The two queries that every claim waits for run more often.
+    assert ss1["claims_silver_trigger_seconds"] == ss3["scoring_trigger_seconds"] == 1
+    assert ss3["max_bytes_per_trigger"] == "512k"
     assert (ss3["cascade_threshold"], ss3["canary_percent"]) == (0.5, 20)
     assert (ss3["llm"]["max_parallel"], ss3["llm"]["timeout_seconds"]) == (8, 20)
     LlmSettings(**ss3["llm"])

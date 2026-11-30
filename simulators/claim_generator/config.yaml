@@ -1,0 +1,60 @@
+# Claim generator settings. Command-line options override rate, error_rate and seed.
+rate_per_second: 20
+burst_rate_per_second: 100
+seed: 42
+
+# Share of claims with at least one injected error, and how likely each type is.
+# A claim only gets an error that is possible for it. Authorization and document
+# errors need specific procedures, so their weights are higher to balance the mix.
+error_rate: 0.25
+second_error_rate: 0.15
+error_weights:
+  missing_auth: 8
+  expired_auth: 8
+  code_mismatch: 2
+  missing_attachment: 6
+  late_filing: 2
+  overcharge: 2
+  wrong_patient_id: 1
+  duplicate: 2
+
+# Messiness (cahier 4.2). None of these is an error, so none changes the truth label.
+resend_rate: 0.02           # the same message is sent twice
+missing_note_rate: 0.05
+typo_rate: 0.08
+contradicting_note_rate: 0.05
+malformed_rate: 0.0         # extra unreadable messages, to test the dead-letter topic
+
+# Days between the visit and the claim, for claims that are not late: [from, to, weight].
+# The 61-89 group matters: scenario S4 cuts the deadline from 90 to 60 days, and
+# without these claims that change would have no effect.
+submit_delay_days:
+  - [0, 14, 70]
+  - [15, 60, 20]
+  - [61, 89, 10]
+
+# auth_exempt: procedures the payer accepts without an authorization at the start.
+# PAYER-B must exempt MRI, so that scenario S1 (PAYER-B starts requiring it) has an effect.
+payers:
+  PAYER-A: {weight: 35}
+  PAYER-B: {weight: 30, auth_exempt: ["70551", "72148", "73721"]}
+  PAYER-C: {weight: 20}
+  PAYER-D: {weight: 15}
+
+providers:
+  PRV-01: 14
+  PRV-02: 12
+  PRV-03: 11
+  PRV-04: 10
+  PRV-05: 10
+  PRV-06: 9
+  PRV-07: 9
+  PRV-08: 8
+  PRV-09: 7
+  PRV-10: 5
+  PRV-11: 3
+  PRV-12: 2
+
+# Scenario S3. Example: PRV-03 sends 3 times more claims on simulated days 10 to 12.
+#   - {provider_id: PRV-03, factor: 3, from_day: 10, to_day: 12}
+volume_spikes: []

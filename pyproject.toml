@@ -22,5 +22,5 @@ pythonpath = ["."]
 addopts = "-ra --strict-markers -m 'not integration'"
 markers = [
     "spark: needs Spark, which these tests only run on Linux (make test, or CI)",
-    "integration: needs running services, such as Ollama (run with: pytest -m integration)",
+    "integration: needs running services, such as Ollama (pytest -m integration tests/integration)",
 ]

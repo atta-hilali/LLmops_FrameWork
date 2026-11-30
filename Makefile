@@ -27,7 +27,7 @@ env:
 
 up: env  ## Build and start the stack, and wait until it is ready
 	$(COMPOSE) build
-	$(COMPOSE) up -d
+	$(COMPOSE) up -d || { python3 scripts/wait_for_stack.py 0; exit 1; }
 	python3 scripts/wait_for_stack.py
 
 down:  ## Stop the stack and keep the data
@@ -70,7 +70,7 @@ test:  ## Run every test that needs no running service
 	pytest
 
 test-llm:  ## Test prompt injection on the real model (Ollama must be running)
-	pytest -m integration
+	pytest -m integration tests/integration
 
 e2e: env  ## Test the whole pipeline on the running stack
 	python3 scripts/e2e.py pipeline

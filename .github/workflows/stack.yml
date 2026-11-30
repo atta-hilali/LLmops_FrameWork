@@ -85,7 +85,7 @@ jobs:
       - name: Attack the model
         run: |
           set -o pipefail
-          pytest -m integration -v -s --tb=short 2>&1 | tee test.log
+          pytest tests/integration -m integration -v -s --tb=short 2>&1 | tee test.log
       - name: Show the results
         if: always()
         run: |

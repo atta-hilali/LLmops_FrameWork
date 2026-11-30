@@ -1,4 +1,4 @@
-"""Prompt-injection tests on the real model: pytest -m integration
+"""Prompt-injection tests on the real model: pytest -m integration tests/integration
 
 Start Ollama and download the model first. Settings: OLLAMA_URL, LLM_MODEL,
 PROMPT_VERSION and LLM_TEST_TIMEOUT_S. Without a GPU, one answer can take more

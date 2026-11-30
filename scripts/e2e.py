@@ -3,6 +3,7 @@
     python3 scripts/e2e.py pipeline   everything works together
     python3 scripts/e2e.py failure    killed jobs lose and double nothing
     python3 scripts/e2e.py load       100 claims per second for 5 minutes
+    python3 scripts/e2e.py real-llm   risky claims are explained by the real model
 
 WARNING: "failure" deletes all the data in the stack. Run each test on a new
 stack, because they expect empty tables. It only uses Python's standard library.
@@ -690,7 +691,59 @@ def test_load(checks: Checks) -> None:
     check_claims(checks, report(), total)
 
 
-TESTS = {"pipeline": test_pipeline, "failure": test_failure, "load": test_load}
+def test_real_llm(checks: Checks) -> None:
+    """Check the default setup: Ollama, its model, the LLM service and SS3 together.
+
+    It needs LLM_BACKEND=ollama. Without a GPU, also raise the time limits in .env.
+    Claims are sent slowly and all have an error, so several of them are risky.
+    """
+    env = settings()
+    checks.equal("the stack uses the real model", env["LLM_BACKEND"], "ollama")
+    health = http("http://127.0.0.1:8000/health")
+    checks.equal("the model is ready", health["status"], "ok")
+    print(f"INFO  {health}", flush=True)
+
+    start_jobs()
+    total = generate(
+        "real", "--count", "60", "--rate", "1", "--error-rate", "1", "--virtual-time"
+    )
+    wait_for_claims(total, minutes=40)
+    found = report()
+    check_claims(checks, found, total)
+
+    result = found["runs"]["real"]
+    explained = result["explained_by"].get("llm", 0)
+    checks.true(
+        "the real model explained risky claims",
+        explained > 0,
+        {"explained": explained, "abstentions": result["abstain_reasons"]},
+    )
+    checks.equal("risky claims not sent to the LLM", result["risky_without_llm_call"], 0)
+    checks.equal("safe claims sent to the LLM", result["safe_with_llm_call"], 0)
+    expected = f"ollama/{env['LLM_MODEL']}@"
+    checks.true(
+        "every answer names the real model and its digest",
+        bool(result["llm_versions"])
+        and all(version.startswith(expected) for version in result["llm_versions"]),
+        result["llm_versions"],
+    )
+    checks.equal(
+        "every answer names the chosen prompt",
+        set(result["prompts"]),
+        {f"explain-{env['PROMPT_VERSION']}"},
+    )
+    unavailable = {"llm_unavailable", "claim_refused"} & set(result["abstain_reasons"])
+    checks.equal("the LLM service was always available", unavailable, set())
+    times = found["response_times"]["real"]
+    print(f"INFO  response times on this computer, without a GPU: {times}")
+
+
+TESTS = {
+    "pipeline": test_pipeline,
+    "failure": test_failure,
+    "load": test_load,
+    "real-llm": test_real_llm,
+}
 
 
 def main() -> None:

@@ -201,6 +201,8 @@ def by_run(predictions: pd.DataFrame, shadow: pd.DataFrame) -> dict[str, Any]:
             "risk_models": rows["risk_model_version"].value_counts().to_dict(),
             "explained_by": rows["explained_by"].value_counts().to_dict(),
             "abstain_reasons": rows["abstain_reason"].value_counts().to_dict(),
+            "llm_versions": rows["llm_version"].value_counts().to_dict(),
+            "prompts": rows["prompt_version"].value_counts().to_dict(),
             "risky_without_llm_call": int(
                 ((rows["risk_score"] >= 0.5) & rows["abstain_reason"].isna()
                  & (rows["explained_by"] == "none")).sum()
@@ -251,6 +253,7 @@ def main() -> None:
                 "served_by",
                 "risk_model_version",
                 "llm_version",
+                "prompt_version",
                 "llm_latency_ms",
                 "issues",
             ],

@@ -28,6 +28,8 @@ jobs:
         include:
           # Docker on an Apple Silicon Mac also runs arm64 images.
           - {test: pipeline, arch: arm64}
+          # The default setup: Ollama, its model and the whole pipeline.
+          - {test: real-llm, arch: amd64}
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Free disk space and show the computer
@@ -35,12 +37,20 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
           nproc; free -h; df -h /
       - name: Create the settings
-        # These passwords only exist on this temporary computer. The fake LLM gives
-        # fixed answers, so this test does not depend on the speed of a real model.
+        # These passwords only exist on this temporary computer. Except in the
+        # real-llm test, the fake LLM gives fixed answers, so the results do not
+        # depend on the speed of a real model.
         run: |
-          sed -e "s/=change-me/=ci-$(openssl rand -hex 8)/" \
-              -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' \
-              -e 's/^LLM_BACKEND=.*/LLM_BACKEND=fake/' .env.example > .env
+          sed -e "s/=change-me/=ci-$(openssl rand -hex 8)/" .env.example > .env
+          if [ "${{ matrix.test }}" = "real-llm" ]; then
+            # There is no GPU here, so the time limits are higher (see .env.example).
+            sed -i -e 's/^LLM_TIMEOUT_S=.*/LLM_TIMEOUT_S=280/' \
+                   -e 's/^LLM_CLIENT_TIMEOUT_S=.*/LLM_CLIENT_TIMEOUT_S=300/' .env
+            printf 'LLM_MAX_PARALLEL=2\nLLM_BATCH_BUDGET_S=900\n' >> .env
+          else
+            sed -i -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' \
+                   -e 's/^LLM_BACKEND=.*/LLM_BACKEND=fake/' .env
+          fi
       - name: Build and start the stack
         run: |
           set -o pipefail

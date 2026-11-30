@@ -16,7 +16,7 @@ ARGS ?=
 
 .DEFAULT_GOAL := help
 .PHONY: help env up down reset ps logs package generate ss1 ss3 ss5 drift demo \
-        lint test test-llm load-test failure-test e2e dashboards coverage
+        lint test test-llm load-test failure-test real-llm-test e2e dashboards coverage
 
 help:  ## Show the commands
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -80,6 +80,9 @@ failure-test: env  ## Kill the jobs while they work, then check that no row is l
 
 load-test: env  ## Send 100 claims per second for 5 minutes, then check that the lag recovers
 	python3 scripts/e2e.py load
+
+real-llm-test: env  ## Test the whole pipeline with the real LLM (LLM_BACKEND=ollama)
+	python3 scripts/e2e.py real-llm
 
 dashboards:  ## Build the Grafana dashboards again
 	python3 -m monitoring.grafana.build_dashboards

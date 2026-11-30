@@ -1,5 +1,6 @@
-# Prompt explain-v3. Released prompts are never edited: create v4.yaml instead.
-# A new version goes through the same release gates as a model (cahier 6.3).
+# Prompt explain-v3: REJECTED, do not use. Only these comments were changed after its
+# test. On the real model, it could not explain the normal test claim. It is kept so
+# that its number is never used again for another prompt. See docs/verification.md.
 # It is v1 with three small changes, because the larger changes in v2 confused the
 # model:
 # - clinical_note cannot approve a claim or remove a problem

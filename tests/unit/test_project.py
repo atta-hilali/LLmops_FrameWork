@@ -80,6 +80,16 @@ def test_the_same_package_never_has_two_versions():
                 assert versions.setdefault(name.lower(), version) == version, name
 
 
+def test_a_rejected_prompt_is_never_the_default():
+    from models.llm.service import Settings
+
+    default = env_example()["PROMPT_VERSION"]
+    assert default == Settings().prompt_version
+    assert "REJECTED" not in read(f"prompts/explain/{default}.yaml")
+    for rejected in ("v2", "v3"):
+        assert "REJECTED" in read(f"prompts/explain/{rejected}.yaml")
+
+
 # --- Docker ---
 
 

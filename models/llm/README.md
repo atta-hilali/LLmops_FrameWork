@@ -63,7 +63,8 @@ Prompts are in `prompts/explain/`. Never edit a released version or use its numb
 again. Add a new file, such as `v4.yaml`, and choose it with `PROMPT_VERSION`. A new
 prompt goes through the same gates as a new model.
 
-**Never use `v2`.** It could not explain a normal claim on the real model.
+**Use `v1`. Never use `v2` or `v3`.** On the real model, they could not explain a
+normal claim.
 
 ## Settings
 

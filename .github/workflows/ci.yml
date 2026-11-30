@@ -70,6 +70,44 @@ jobs:
         run: |
           python3 .github/scripts/annotate.py             ${{ job.status == 'success' && 'notice' || 'error' }} "Alert tests" alerts.log 60
 
+  synthea:
+    name: Synthea mapping coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: v4.0.0
+      SHA256: ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "requirements/*.txt"
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install
+        run: pip install -r requirements/app.txt
+      - name: Create 1,000 synthetic patients
+        # Fixed seeds and a fixed date give the same patients every time.
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/synthea" && cd "$RUNNER_TEMP/synthea"
+          curl -sSfLo synthea.jar "https://github.com/synthetichealth/synthea/releases/download/${VERSION}/synthea-with-dependencies.jar"
+          echo "${SHA256}  synthea.jar" | sha256sum --check
+          java -jar synthea.jar -s 42 -cs 42 -r 20260101 -p 1000             --exporter.baseDirectory=./output --exporter.csv.export=true             --exporter.fhir.export=false > synthea.log 2>&1 || { tail -30 synthea.log; exit 1; }
+          wc -l output/csv/{patients,encounters,conditions,procedures}.csv
+      - name: Coverage report and claim checks
+        run: |
+          set -o pipefail
+          python -m scripts.check_synthea "$RUNNER_TEMP/synthea/output/csv" 2>&1 | tee synthea.log
+      - name: Show the results
+        if: always()
+        run: |
+          python .github/scripts/annotate.py             ${{ job.status == 'success' && 'notice' || 'error' }} "Synthea coverage" synthea.log 80
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-24.04

@@ -1,0 +1,16 @@
+# Settings for the payer-response streaming demo.
+# Any key can be overridden by an environment variable DEMO_<KEY in upper case>,
+# e.g. DEMO_WORKDIR=/tmp/demo or DEMO_MALFORMED_RATE=0.2.
+
+workdir: demos/stream_payer_responses/_run   # inbox/, bronze/, dlq/, checkpoints/ go here
+contract: contracts/payer_response.schema.json
+
+# producer
+seed: 42
+messages: 40             # how many messages the producer writes
+interval_seconds: 1.0    # pause between two messages
+malformed_rate: 0.15     # share of messages broken on purpose (to show the DLQ)
+
+# Spark job
+trigger_seconds: 5       # micro-batch interval
+max_files_per_trigger: 10

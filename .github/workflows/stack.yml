@@ -17,13 +17,17 @@ concurrency:
 
 jobs:
   stack:
-    name: Stack test (${{ matrix.test }})
-    runs-on: ubuntu-24.04
+    name: Stack test (${{ matrix.test }}, ${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 100
     strategy:
       fail-fast: false
       matrix:
         test: [pipeline, failure, load]
+        arch: [amd64]
+        include:
+          # Docker on an Apple Silicon Mac also runs arm64 images.
+          - {test: pipeline, arch: arm64}
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Free disk space and show the computer
@@ -41,6 +45,12 @@ jobs:
         run: |
           set -o pipefail
           make up 2>&1 | tee up.log
+      - name: Check the Ollama image on arm64
+        # The stack above uses the fake LLM, so this image is checked separately.
+        if: matrix.arch == 'arm64'
+        run: |
+          docker build --quiet -t ollama-cpu infra/ollama
+          docker run --rm ollama-cpu --version
       - name: Run the test
         run: |
           set -o pipefail
@@ -55,7 +65,7 @@ jobs:
         run: |
           level=${{ job.status == 'success' && 'notice' || 'error' }}
           if [ -f test.log ]; then
-            python3 .github/scripts/annotate.py "$level" "Stack test: ${{ matrix.test }}" test.log 150
+            python3 .github/scripts/annotate.py "$level" "Stack test: ${{ matrix.test }}, ${{ matrix.arch }}" test.log 150
           else
             python3 .github/scripts/annotate.py "$level" "Starting the stack" up.log 120
           fi

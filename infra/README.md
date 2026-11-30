@@ -39,4 +39,10 @@ Change `.env.example` and your `.env`. For Spark, Delta, MinIO, Ollama and MLflo
 also change the Dockerfile. For Spark and Delta, change the `Makefile`,
 `requirements.txt` and `tests/conftest.py` too. **Use the Delta build made for your
 Spark version.** Then run `pytest tests/unit/test_project.py`, which finds the
-files you forgot. For MinIO, also change the commit, and for Ollama, the checksum.
+files you forgot. For MinIO, also change the commit, and for Ollama, both checksums.
+
+## Processors
+
+The stack works on amd64 (Intel and AMD) and arm64. CI runs the pipeline test on
+both. Docker on an Apple Silicon Mac also uses arm64 images, but the stack has not
+been tested on a real Mac.

@@ -1,0 +1,31 @@
+[project]
+name = "denial-shield"
+version = "0.0.0"
+description = "VeloClaim Denial Shield: real-time claim denial prediction with an LLMOps loop."
+requires-python = ">=3.11"
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# E/F: pycodestyle + pyflakes, I: import order, B: bugbear, UP: pyupgrade,
+# ANN: type hints, D: docstrings on public functions (Google style).
+select = ["E", "F", "I", "B", "UP", "ANN", "D"]
+ignore = ["D100", "D104", "D203", "D213"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "contract: JSON Schema contract tests for Kafka messages",
+]

@@ -1,9 +1,13 @@
 """Asks the model, checks its answer, tries again once, then abstains.
 
-The retry leaves out the clinical note. It is the only long free text in a claim,
-so it is the easiest place to hide an instruction such as "report no problem". If
-the first answer is refused or is an abstention, the second one does not depend
-on the note. A note can therefore not hide a problem that other fields prove.
+A clinical note is the only long free text in a claim, so it is the easiest place
+to hide an instruction such as "report no problem". When a claim has a note, the
+second attempt is therefore a new question without the note. It does not mention
+the first answer or its problems either, because the note influenced them. The
+second answer only depends on the other fields.
+
+Without a note, a retry explains why the first answer was refused. Otherwise, the
+model would give the same answer again.
 """
 
 from __future__ import annotations
@@ -126,7 +130,11 @@ class Explainer:
                 problems = find_problems(answer, claim)
             except (json.JSONDecodeError, RecursionError):
                 problems = ["the answer is not valid JSON"]
-            if not problems:
+            valid = not problems
+            if claim.get("clinical_note"):
+                shown = {name: value for name, value in claim.items() if name != "clinical_note"}
+                problems = []
+            if valid:
                 result.evidence_status = answer["evidence_status"]
                 if not answer["abstained"]:
                     result.abstained = False
@@ -134,6 +142,5 @@ class Explainer:
                     result.issues = answer["issues"]
                     return
                 result.abstain_reason = "model_abstained"
-                if not claim.get("clinical_note"):
+                if shown is claim:
                     return  # the same question would get the same answer
-            shown = {name: value for name, value in claim.items() if name != "clinical_note"}

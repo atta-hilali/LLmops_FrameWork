@@ -1,4 +1,7 @@
-# Prompt explain-v2. Released prompts are never edited: create v3.yaml instead.
+# Prompt explain-v2: REJECTED, do not use. Only this comment was added after its test.
+# On the real model, it could not explain the normal test claim: both answers gave
+# an invented reason ("duplicate"), and the validator refused them. It is kept so
+# that its number is never used again for another prompt. See docs/verification.md.
 #
 # Why: with v1, a note saying that the payer had approved the claim, or that it
 # was exempt from checks, made the model abstain on a claim it normally explains.

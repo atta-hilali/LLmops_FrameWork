@@ -29,8 +29,22 @@ note: "low back pain for 6 weeks"
 
 A list item is chosen by position, such as `diagnosis_codes[0]`, or by its line
 ID, such as `service_lines[L2].charge`. Categories must be in the taxonomy, and
-line IDs must be in the claim. After a refused answer, there is one retry. If that
-fails too, the service abstains.
+line IDs must be in the claim.
+
+If the first answer is refused or is an abstention, the service can ask once more:
+
+- **If the claim has a note,** the second question is completely new. It leaves out
+  the note, the first answer and its problems. A note is the easiest place to hide
+  an instruction such as "report no problem", and it also influences the first
+  answer. The second answer only depends on the other fields.
+- **If the claim has no note,** the retry lists the problems of a refused answer.
+  After a valid abstention there is no retry, because the model would give the same
+  answer again.
+
+Every answer is checked against the whole claim. If the second one is refused or is
+an abstention, the service abstains.
+
+An abstention does not change the risk score, so the claim still reaches a reviewer.
 
 | Reason for an abstention | Meaning |
 |---|---|
@@ -45,9 +59,11 @@ SS3 can also save `claim_refused` (the service did not accept the claim) and
 
 ## Prompts
 
-Prompts are in `prompts/explain/`. Never edit a released version. Add a new file,
-such as `v2.yaml`, and choose it with `PROMPT_VERSION`. A new prompt goes through
-the same gates as a new model.
+Prompts are in `prompts/explain/`. Never edit a released version or use its number
+again. Add a new file, such as `v4.yaml`, and choose it with `PROMPT_VERSION`. A new
+prompt goes through the same gates as a new model.
+
+**Never use `v2`.** It could not explain a normal claim on the real model.
 
 ## Settings
 

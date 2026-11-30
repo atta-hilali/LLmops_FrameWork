@@ -159,8 +159,13 @@ def is_canary(claim_id: Column, percent: int) -> Column:
 
 
 def _usable_score(score: Column) -> Column:
-    """Limit a model score to 0-1, or return null when it is not a number."""
-    return F.when(~F.isnan(score), F.greatest(F.lit(0.0), F.least(F.lit(1.0), score)))
+    """Limit a model score to 0-1, or return null when it is missing or not a number.
+
+    The null check is needed: for a null score, ``isnan`` is false and ``least``
+    returns 1. Without it, a missing model would give every claim the highest risk.
+    """
+    usable = score.isNotNull() & ~F.isnan(score)
+    return F.when(usable, F.greatest(F.lit(0.0), F.least(F.lit(1.0), score)))
 
 
 @dataclass(frozen=True)

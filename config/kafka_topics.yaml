@@ -1,0 +1,48 @@
+# Kafka topics for Denial Shield, from spec section 3.1.
+# Read by scripts/create_topics.py. The broker address is NOT set here:
+# it comes from the KAFKA_BOOTSTRAP_SERVERS environment variable.
+#
+# retention_ms: 7 days = 604800000, 30 days = 2592000000.
+# cleanup_policy "compact" keeps the latest message per key (no time-based retention).
+
+replication_factor: 1  # single local broker; override with KAFKA_REPLICATION_FACTOR
+
+topics:
+  - name: claims.submitted
+    key: claim_id
+    partitions: 6
+    cleanup_policy: delete
+    retention_ms: 604800000
+  - name: payer.responses
+    key: claim_id
+    partitions: 6
+    cleanup_policy: delete
+    retention_ms: 604800000
+  - name: predictions
+    key: claim_id
+    partitions: 6
+    cleanup_policy: delete
+    retention_ms: 604800000
+  - name: review.feedback
+    key: claim_id
+    partitions: 3
+    cleanup_policy: delete
+    retention_ms: 2592000000
+  - name: alerts
+    key: alert_type
+    partitions: 1
+    cleanup_policy: delete
+    retention_ms: 2592000000
+  - name: model.events
+    key: model_name
+    partitions: 1
+    cleanup_policy: compact
+
+# Dead-letter topics: one "<topic>.dlq" per topic above (spec 3.1).
+# The spec does not give their partitions or retention. PROPOSAL, to confirm with A:
+# same partition count as the source topic, delete policy, 30-day retention for all
+# (a compacted DLQ would drop malformed messages that share a key).
+dlq:
+  suffix: .dlq
+  cleanup_policy: delete
+  retention_ms: 2592000000

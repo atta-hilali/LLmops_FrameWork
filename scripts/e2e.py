@@ -181,8 +181,24 @@ def rows_reached(expected: dict[str, int]) -> Callable[[], bool]:
 
 
 def wait_for_claims(total: Json, minutes: float = 10) -> float:
-    """Wait until every claim was received, saved and scored."""
-    return wait_until(
+    """Wait until every claim is saved and scored, and everything is published.
+
+    Having the predictions in Delta is not the end. SS3 publishes them afterwards,
+    and SS1 saves the lines after the claims. A check between these steps would
+    find missing rows or messages, although none is lost.
+    """
+
+    def finished() -> bool:
+        found = report("--progress")
+        now, lines = found["progress"], found["tables"]["silver.service_lines"]["rows"]
+        print(f"   published: {now}, service lines: {lines}", flush=True)
+        return (
+            now["published_claims"] >= total["claims"]
+            and now["dead_letters"] >= total["malformed"]
+            and lines >= now["expected_lines"]
+        )
+
+    seconds = wait_until(
         "every claim is scored",
         rows_reached(
             {
@@ -193,6 +209,7 @@ def wait_for_claims(total: Json, minutes: float = 10) -> float:
         ),
         minutes,
     )
+    return seconds + wait_until("everything is published", finished, minutes, interval=2)
 
 
 def add(*counts: Json) -> Json:
@@ -241,8 +258,12 @@ def check_claims(checks: Checks, found: Json, total: Json) -> None:
             tables[name],
             {"rows": total["claims"], "keys": total["claims"]},
         )
-    lines = tables["silver.service_lines"]
-    checks.true("no service line is doubled", lines["rows"] == lines["keys"] > 0, lines)
+    expected_lines = found["progress"]["expected_lines"]
+    checks.equal(
+        "silver.service_lines has every line of every claim once",
+        tables["silver.service_lines"],
+        {"rows": expected_lines, "keys": expected_lines},
+    )
 
     letters = found["dead_letters"]["claims.submitted"]
     checks.equal("dead letters for bad claims", letters["different"], total["malformed"])

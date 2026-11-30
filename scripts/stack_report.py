@@ -214,11 +214,31 @@ def by_run(predictions: pd.DataFrame, shadow: pd.DataFrame) -> dict[str, Any]:
     return result
 
 
+def progress(options: dict[str, str] | None) -> dict[str, int]:
+    """Return what happens after the claims and the predictions are in Delta.
+
+    SS1 saves the lines after the claims, and the dead letters after the bronze
+    rows. SS3 publishes the predictions after it saves them.
+    """
+    claims = read_table("silver.claims", ["line_count"], options)
+    return {
+        "expected_lines": int(claims["line_count"].sum()),
+        "published_claims": len({key for key, _, _ in read_topic("predictions")}),
+        "dead_letters": check_dead_letters("claims.submitted")["different"],
+    }
+
+
 def main() -> None:
-    """Print the report. ``--counts`` only counts rows, which is faster."""
+    """Print the report.
+
+    ``--counts`` only counts rows, which is faster. ``--progress`` also shows what
+    comes after the claims and the predictions are saved.
+    """
     options = storage_options(dict(os.environ))
     report: dict[str, Any] = {"tables": table_counts(options)}
     if "--counts" not in sys.argv:
+        report["progress"] = progress(options)
+    if "--counts" not in sys.argv and "--progress" not in sys.argv:
         predictions = read_table(
             "silver.predictions",
             [

@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [atta]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  tests:
+    name: Lint, unit, contract and stream tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "requirements/*.txt"
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install
+        run: pip install -r requirements.txt && pip check
+      - name: Lint
+        run: ruff check .
+      - name: Unit, contract and stream tests
+        run: |
+          set -o pipefail
+          pytest --tb=short --durations=5 | tee pytest.log
+      - name: Show the test results
+        if: always()
+        run: |
+          python .github/scripts/annotate.py \
+            ${{ job.status == 'success' && 'notice' || 'error' }} \
+            "Test results" pytest.log ${{ job.status == 'success' && '12' || '160' }}
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: 8.30.1
+      SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0   # scan the whole history
+      - name: Scan with gitleaks
+        run: |
+          set -eu
+          file="gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${file}"
+          echo "${SHA256}  ${file}" | sha256sum --check
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$file" -C "$RUNNER_TEMP/gitleaks"
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --verbose .

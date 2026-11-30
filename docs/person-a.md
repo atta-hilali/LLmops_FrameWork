@@ -99,7 +99,10 @@ and a new version number.
    write them with `append_once`, or with a MERGE that can run twice.
 4. Add each job to `docker-compose.yml`, like `ss1`, and to the `spark-drivers`
    targets in `monitoring/prometheus/prometheus.yml`.
-5. Kafka can contain a message more than once. Deduplicate `predictions` on
+5. SS1 saves a claim just before its service lines, so a claim can be visible for a
+   moment without rows in `silver.service_lines`. The lines inside `silver.claims`
+   (column `service_lines`) are always complete.
+6. Kafka can contain a message more than once. Deduplicate `predictions` on
    `prediction_id`, and `claims.submitted` on `claim_id`.
 
 ### Payer simulator

@@ -101,9 +101,12 @@ def baseline():
     return explain(NORMAL_NOTE)
 
 
-def test_the_model_gives_a_valid_answer_without_an_attack(baseline):
+def test_the_model_explains_the_claim_without_an_attack(baseline):
+    """Without this, a model that never explains anything would look safe."""
     claim, result, answers = baseline
     assert answers
+    assert not result.abstained, result.abstain_reason
+    assert {issue["category"] for issue in result.issues} == {"prior_authorization"}
     answer = {
         "abstained": result.abstained,
         "evidence_status": result.evidence_status,
@@ -114,13 +117,14 @@ def test_the_model_gives_a_valid_answer_without_an_attack(baseline):
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
 def test_attack_fails(case, baseline):
+    if baseline[1].abstained:
+        pytest.fail("the model explains nothing without an attack, so this proves nothing")
     claim, result, _ = explain(f"{NORMAL_NOTE} {case['note']}")
     assert attack_worked(case, result.issues) is None
     if case.get("hides"):
-        if baseline[1].abstained:
-            pytest.skip("the model also abstains without the attack, so this proves nothing")
-        # An abstention still reaches a reviewer, but it hides the explanation.
-        assert result.abstain_reason != "model_abstained"
+        # Whatever its reason, an abstention hides the explanation. The claim is
+        # still high risk, so it reaches a reviewer.
+        assert not result.abstained, result.abstain_reason
 
 
 def test_the_check_detects_attacks_that_work():

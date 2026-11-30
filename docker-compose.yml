@@ -204,6 +204,10 @@ services:
     <<: *spark-worker
 
   # --- Streaming jobs ---
+  # Each job has one executor with all its cores: spark.executor.cores must equal
+  # spark.cores.max. Otherwise, Spark spreads the cores over the workers. Cached data
+  # and streaming state stay in one executor, and a task can wait up to 3 s for it
+  # while another executor is idle.
   ss1:
     <<: *spark-job
     hostname: ss1
@@ -212,7 +216,8 @@ services:
       - --master=${SPARK_MASTER_URL}
       - --driver-memory=${SPARK_DRIVER_MEMORY}
       - --executor-memory=${SPARK_EXECUTOR_MEMORY}
-      - --conf=spark.cores.max=2
+      - --conf=spark.cores.max=3
+      - --conf=spark.executor.cores=3
       - --conf=spark.driver.host=ss1
       - --conf=spark.driver.bindAddress=0.0.0.0
       - --py-files=/opt/shield/dist/shield.zip
@@ -229,6 +234,7 @@ services:
       - --driver-memory=${SPARK_DRIVER_MEMORY}
       - --executor-memory=${SPARK_EXECUTOR_MEMORY}
       - --conf=spark.cores.max=2
+      - --conf=spark.executor.cores=2
       - --conf=spark.driver.host=ss3
       - --conf=spark.driver.bindAddress=0.0.0.0
       - --py-files=/opt/shield/dist/shield.zip
@@ -254,6 +260,7 @@ services:
       - --driver-memory=${SPARK_DRIVER_MEMORY}
       - --executor-memory=${SPARK_EXECUTOR_MEMORY}
       - --conf=spark.cores.max=1
+      - --conf=spark.executor.cores=1
       - --conf=spark.driver.host=ss5
       - --conf=spark.driver.bindAddress=0.0.0.0
       - --py-files=/opt/shield/dist/shield.zip

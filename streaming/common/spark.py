@@ -62,7 +62,8 @@ def build_session(app_name: str, extra: Mapping[str, str] | None = None) -> Spar
     builder = SparkSession.builder.appName(app_name)
     settings = {
         **SESSION_CONFIG,
-        "spark.sql.shuffle.partitions": os.environ.get("SPARK_SHUFFLE_PARTITIONS", "4"),
+        # Batches are small. Each partition adds a task and a state store to save.
+        "spark.sql.shuffle.partitions": os.environ.get("SPARK_SHUFFLE_PARTITIONS", "2"),
         **s3_config(os.environ),
         **(extra or {}),
     }

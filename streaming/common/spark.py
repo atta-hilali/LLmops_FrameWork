@@ -13,6 +13,9 @@ SESSION_CONFIG = {
     "spark.sql.extensions": "io.delta.sql.DeltaSparkSessionExtension",
     "spark.sql.catalog.spark_catalog": "org.apache.spark.sql.delta.catalog.DeltaCatalog",
     "spark.sql.session.timeZone": "UTC",
+    # Delta uses 50 tasks to read a table's log by default. The tables here are
+    # small, and every micro-batch reads several of them.
+    "spark.databricks.delta.snapshotPartitions": "4",
     # Keep large state out of the Java memory (cahier 5.5).
     "spark.sql.streaming.stateStore.providerClass": (
         "org.apache.spark.sql.execution.streaming.state.RocksDBStateStoreProvider"

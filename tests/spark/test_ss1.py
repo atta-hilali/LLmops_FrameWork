@@ -160,12 +160,15 @@ def test_duplicates_are_removed_and_late_claims_are_counted(spark, lake, tmp_pat
     source = FileStream(spark, tmp_path / "kafka", KAFKA_SCHEMA)
     source.add(kafka_rows([claim("C-1"), claim("C-1"), claim("C-2")]))
     source.add(kafka_rows([claim("C-1"), claim("C-3", "2026-03-06T00:00:00Z")], first_offset=3))
-    # The watermark is now 2026-03-05, so this claim is too late.
-    source.add(kafka_rows([claim("C-LATE", "2026-03-03T00:00:00Z")], first_offset=5))
+    # C-3 moves the watermark to 2026-03-05. Spark drops late rows using the
+    # watermark of the previous batch, so one more batch must come first.
+    source.add(kafka_rows([claim("C-4", "2026-03-06T01:00:00Z")], first_offset=5))
+    source.add(kafka_rows([claim("C-LATE", "2026-03-03T00:00:00Z")], first_offset=6))
     progress = run_stream(claims_query(source), tmp_path / "checkpoint", job.write_claims)
 
-    assert sorted(r["claim_id"] for r in lake("silver.claims").collect()) == ["C-1", "C-2", "C-3"]
-    assert lake("silver.service_lines").count() == 6
+    found = sorted(row["claim_id"] for row in lake("silver.claims").collect())
+    assert found == ["C-1", "C-2", "C-3", "C-4"]
+    assert lake("silver.service_lines").count() == 8
     dropped = sum(
         operator["numRowsDroppedByWatermark"]
         for report in progress

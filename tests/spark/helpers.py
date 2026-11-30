@@ -33,8 +33,9 @@ class FileStream:
     """
 
     def __init__(self, spark, folder, schema):
+        # The folder starts empty. An empty file would add an empty micro-batch.
+        folder.mkdir()
         self._spark, self._folder, self._schema = spark, str(folder), schema
-        spark.createDataFrame([], schema).write.mode("append").parquet(self._folder)
 
     def add(self, rows):
         frame = self._spark.createDataFrame(rows, self._schema).coalesce(1)

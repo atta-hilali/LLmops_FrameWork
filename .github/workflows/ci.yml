@@ -37,9 +37,11 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Unit, contract and stream tests
+        timeout-minutes: 25
+        # A test that gets stuck stops the run after 4 minutes and shows every thread.
         run: |
           set -o pipefail
-          pytest --tb=short --durations=5 | tee pytest.log
+          pytest -v --tb=short --durations=10             -o faulthandler_timeout=240 -o faulthandler_exit_on_timeout=true             2>&1 | tee pytest.log
       - name: Show the test results
         if: always()
         run: |

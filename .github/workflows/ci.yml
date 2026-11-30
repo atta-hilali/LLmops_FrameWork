@@ -36,6 +36,21 @@ jobs:
         run: pip install -r requirements.txt && pip check
       - name: Lint
         run: ruff check .
+      - name: Restore the Spark packages
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.ivy2.5.2
+          key: spark-packages-${{ hashFiles('tests/conftest.py') }}
+      - name: Download the Spark packages
+        # Maven Central sometimes refuses a download, so try up to 5 times.
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if PYTHONPATH=. python .github/scripts/download_spark_packages.py; then exit 0; fi
+            echo "::warning::Attempt $attempt to download the Spark packages failed"
+            rm -rf ~/.ivy2.5.2
+            sleep $((attempt * 20))
+          done
+          exit 1
       - name: Unit, contract and stream tests
         timeout-minutes: 25
         # A test that gets stuck stops the run after 4 minutes and shows every thread.

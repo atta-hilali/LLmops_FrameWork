@@ -1,12 +1,15 @@
 """Synthea data becomes clean visits, and the coverage report counts what is skipped."""
 
 import random
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from simulators.claim_generator.codes import DIAGNOSES, PROCEDURES, is_compatible
+from simulators.claim_generator.errors import ERROR_TYPES, find_errors
+from simulators.claim_generator.generator import ClaimGenerator, GeneratorSettings
 from simulators.claim_generator.synthea.loader import SyntheaVisits, load_mapping, load_visits
-from simulators.claim_generator.visits import is_valid_patient_id
+from simulators.claim_generator.visits import Patient, Visit, is_valid_patient_id
 
 FILES = {
     "patients": """Id,BIRTHDATE
@@ -96,6 +99,25 @@ def test_each_round_uses_new_patients(folder):
     second = {source.next().patient.patient_id for _ in visits}
     assert not first & second
     assert all(is_valid_patient_id(patient) for patient in first | second)
+
+
+def test_every_error_is_possible_and_exact_with_simple_synthea_visits():
+    # Like most Synthea visits, none of these needs an authorization or a document.
+    visits = [
+        Visit(Patient(f"p{number}", 55, ""), (diagnosis,), ("99213",), "synthea")
+        for number, diagnosis in enumerate(("M17.9", "M54.50", "I10", "E11.9", "J20.9") * 20)
+    ]
+    settings, rng = GeneratorSettings.load(), random.Random(7)
+    generator = ClaimGenerator(settings, SyntheaVisits(visits, rng, "t").next, rng, "t")
+    found = set()
+    for i in range(3000):
+        item = generator.next(datetime(2026, 3, 1, tzinfo=UTC) + timedelta(seconds=36 * i))
+        injected = {error["error_type"] for error in item.truth["payload"]["errors"]}
+        filed = datetime.fromisoformat(item.claim["event_time"]).date()
+        exempt = settings.auth_exempt[item.claim["payer_id"]]
+        assert find_errors(item.claim, filed, exempt) == injected - {"duplicate"}
+        found |= injected
+    assert found == set(ERROR_TYPES)
 
 
 def test_empty_data_is_refused():

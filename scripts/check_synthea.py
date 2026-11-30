@@ -11,7 +11,7 @@ from collections import Counter
 from datetime import UTC, datetime, timedelta
 
 from contracts import validation_errors
-from simulators.claim_generator.errors import find_errors
+from simulators.claim_generator.errors import ERROR_TYPES, find_errors
 from simulators.claim_generator.generator import ClaimGenerator, GeneratorSettings
 from simulators.claim_generator.synthea.loader import SyntheaVisits, load_visits
 
@@ -54,6 +54,9 @@ def main() -> None:
     print(f"  most common procedures: {dict(codes.most_common(8))}")
     for code in CHECKED_CODES:
         print(f"  lines with {code}: {codes[code]}")
+    missing = sorted(set(ERROR_TYPES) - set(errors))
+    if missing:
+        raise SystemExit(f"these errors never happen: {missing}")
 
 
 if __name__ == "__main__":

@@ -22,6 +22,7 @@ _AGE_RANGES: dict[str, tuple[int, int]] = {
     "hip": (50, 120),
     "cardio": (35, 120),
     "kidney": (40, 120),
+    "kidney_failure": (40, 120),
     "metabolic": (25, 120),
     "back": (18, 120),
     "mental": (14, 120),
@@ -131,7 +132,7 @@ class RandomVisits:
         # Those needing an authorization are the most likely, because only they can
         # have an authorization error and few diagnoses lead to them.
         weights = [
-            1 if PROCEDURES[c].families is None else 8 if PROCEDURES[c].requires_auth else 4
+            1 if PROCEDURES[c].families is None else 24 if PROCEDURES[c].requires_auth else 4
             for c in other
         ]
         count = min(len(other), rng.choices((0, 1, 2, 3, 4, 5), (20, 38, 22, 11, 6, 3))[0])

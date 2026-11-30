@@ -12,6 +12,7 @@ conditions:
   "302870006": E78.1         # Hypertriglyceridemia
   "162864005": E66.9         # Obesity (BMI 30+)
   "15777000": R73.03         # Prediabetes
+  "714628002": R73.03        # Prediabetes (newer Synthea versions)
   "195967001": J45.909       # Asthma
   "233678006": J45.909       # Childhood asthma
   "10509002": J20.9          # Acute bronchitis
@@ -28,6 +29,9 @@ conditions:
   "128613002": G40.909       # Seizure disorder
   "431855005": N18.1         # Chronic kidney disease stage 1
   "431856006": N18.2         # Chronic kidney disease stage 2
+  "433144002": N18.30        # Chronic kidney disease stage 3
+  "431857002": N18.4         # Chronic kidney disease stage 4
+  "46177005": N18.6          # End-stage renal disease
   "271737000": D64.9         # Anemia
   "72892002": Z34.90         # Normal pregnancy
   "44465007": S93.409A       # Sprain of ankle
@@ -48,6 +52,9 @@ procedures:
   "23426006": {cpt: "94010"}                      # Measurement of respiratory function
   "252160004": {cpt: "81025"}                     # Standard pregnancy test
   "609588000": {cpt: "27447"}                     # Total knee replacement
+  "265764009": {cpt: "90935", diagnosis: N18.6}   # Renal dialysis
+  "171207006": {cpt: "96127"}                     # Depression screening
+  "710841007": {cpt: "96127"}                     # Assessment of anxiety
 
 # Synthea encounter class -> visit code. "checkup" picks the code for the patient's age.
 encounters:

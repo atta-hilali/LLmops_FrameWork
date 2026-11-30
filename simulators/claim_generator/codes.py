@@ -85,7 +85,14 @@ DIAGNOSES: dict[str, Diagnosis] = {
             H66_90="Middle ear infection",
         ),
         *_dx("neuro", G43_909="Migraine", R51_9="Headache", G40_909="Epilepsy"),
-        *_dx("kidney", N18_1="Kidney disease stage 1", N18_2="Kidney disease stage 2"),
+        *_dx(
+            "kidney",
+            N18_1="Kidney disease stage 1",
+            N18_2="Kidney disease stage 2",
+            N18_30="Kidney disease stage 3",
+            N18_4="Kidney disease stage 4",
+        ),
+        *_dx("kidney_failure", N18_6="End-stage kidney disease"),
         *_dx("blood", D64_9="Anemia"),
         *_dx("mental", F41_1="Generalized anxiety", F32_A="Depression"),
         *_dx("pregnancy", Z34_90="Normal pregnancy"),
@@ -127,6 +134,7 @@ PROCEDURES: dict[str, Procedure] = {
         # Laboratory
         Procedure("85025", "Complete blood count", 30.0),
         Procedure("80053", "Metabolic blood panel", 45.0),
+        Procedure("96127", "Short mental health questionnaire", 12.0),
         Procedure(
             "83036", "HbA1c blood test", 35.0, _families("metabolic", "wellness")
         ),
@@ -189,6 +197,7 @@ PROCEDURES: dict[str, Procedure] = {
             attachment="treatment_plan",
         ),
         Procedure("45378", "Colonoscopy", 1100.0, _families("colon_screening")),
+        Procedure("90935", "Hemodialysis", 320.0, _families("kidney_failure")),
         Procedure(
             "27447",
             "Knee replacement",

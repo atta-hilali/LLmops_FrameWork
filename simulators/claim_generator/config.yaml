@@ -9,10 +9,10 @@ seed: 42
 error_rate: 0.25
 second_error_rate: 0.15
 error_weights:
-  missing_auth: 8
-  expired_auth: 8
+  missing_auth: 16
+  expired_auth: 16
   code_mismatch: 2
-  missing_attachment: 6
+  missing_attachment: 8
   late_filing: 2
   overcharge: 2
   wrong_patient_id: 1

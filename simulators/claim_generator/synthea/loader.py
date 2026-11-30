@@ -22,7 +22,7 @@ from typing import Any
 
 import yaml
 
-from simulators.claim_generator.codes import checkup_code, is_compatible
+from simulators.claim_generator.codes import PROCEDURES, checkup_code, is_compatible
 from simulators.claim_generator.visits import (
     MAX_LINES,
     PLAN_TYPES,
@@ -31,6 +31,9 @@ from simulators.claim_generator.visits import (
     Visit,
     make_patient_id,
 )
+
+# Share of suitable visits that get one more procedure (see SyntheaVisits).
+_EXTRA_PROCEDURE_RATE = 0.4
 
 
 def load_mapping() -> dict[str, Any]:
@@ -170,6 +173,10 @@ class SyntheaVisits:
 
     Each time around, the visits belong to a new group of patients. Without
     this, a small Synthea population would soon have several visits per day.
+
+    The mapped Synthea procedures almost never need an authorization or a
+    document, so 3 of the 8 types of error could never happen. Some visits
+    therefore get one more procedure that does, chosen for their diagnosis.
     """
 
     def __init__(self, visits: list[Visit], rng: random.Random, run_id: str) -> None:
@@ -180,6 +187,19 @@ class SyntheaVisits:
         self._run_id = run_id
         self._round = 0
         self._next = len(self._visits)
+
+    def _procedures(self, visit: Visit) -> tuple[str, ...]:
+        codes = visit.procedure_codes
+        if len(codes) >= MAX_LINES or any(not PROCEDURES[code].is_plain for code in codes):
+            return codes
+        extra = [
+            code
+            for code, procedure in PROCEDURES.items()
+            if not procedure.is_plain and is_compatible(code, visit.diagnosis_codes)
+        ]
+        if not extra or self._rng.random() >= _EXTRA_PROCEDURE_RATE:
+            return codes
+        return (*codes, self._rng.choice(extra))
 
     def next(self) -> Visit:
         """Return the next visit."""
@@ -196,7 +216,7 @@ class SyntheaVisits:
         return Visit(
             Patient(patient_id, visit.patient.age, plan),
             visit.diagnosis_codes,
-            visit.procedure_codes,
+            self._procedures(visit),
             visit.source,
         )
 

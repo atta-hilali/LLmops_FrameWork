@@ -1,0 +1,5 @@
+kafka_bootstrap_servers: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+checkpoint_root: ${CHECKPOINT_ROOT:-/checkpoints}
+trigger_seconds: 5
+max_offsets_per_trigger: ${SS5_MAX_OFFSETS:-2000}
+topic: review.feedback

@@ -1,0 +1,19 @@
+kafka_bootstrap_servers: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+checkpoint_root: ${CHECKPOINT_ROOT:-/checkpoints}
+trigger_seconds: 5
+# SS1 writes one file of at most 2,000 claims per batch, so this limits a batch too.
+max_files_per_trigger: 1
+predictions_topic: predictions
+
+model_name: shield-risk
+canary_percent: 20          # share of claims given to @challenger in the canary stage
+cascade_threshold: 0.5      # only claims at or above this risk go to the LLM
+
+llm:
+  url: ${LLM_SERVICE_URL:-http://llm-service:8000}
+  max_parallel: 8
+  timeout_seconds: ${LLM_CLIENT_TIMEOUT_S:-20}
+  # Longest time one batch may spend on the LLM. The riskiest claims go first, and
+  # claims left when the time is up get an abstention. Without this limit, a slow
+  # model could block a batch for over an hour (2,000 calls of 20 s, 8 at a time).
+  batch_budget_seconds: ${LLM_BATCH_BUDGET_S:-60}

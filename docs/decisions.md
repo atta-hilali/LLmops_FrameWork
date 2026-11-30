@@ -24,6 +24,8 @@ cahier des charges.
 | 2026-11-30 | Ollama 0.40.19, from the official archive without its GPU files. The checksum is checked. | The official image needs about 10 GB, mostly for GPU libraries. On a computer with a GPU, use `ollama/ollama:0.40.19`. |
 | 2026-11-30 | The LLM is `qwen2.5:1.5b-instruct`. | Person A's task list names it. It is an open model in the 1 to 3B range of cahier 6.1. The 100-claim comparison with other models (cahier 6.1) has not been done. |
 | 2026-11-30 | MLflow v3.18.0, with the PostgreSQL and S3 drivers added. `--allowed-hosts` includes `mlflow:5000`. | The official image has neither driver. MLflow also refuses requests that use a host name it does not know. |
+| 2026-11-30 | The MLflow database address starts with `postgresql+psycopg2://`. | With only `postgresql://`, the SQLAlchemy version in the MLflow image looks for another driver (`psycopg` 3), and MLflow keeps crashing. |
+| 2026-11-30 | The stack is ready only when every service is **healthy**, not just running. | A service that keeps crashing is also "running" for a moment after each restart. MLflow once passed the check that way. |
 | 2026-11-30 | PostgreSQL 16.16, Prometheus v3.13.5, Pushgateway v1.11.5 and Grafana 12.4.16. | These are exact, published versions. Grafana 12.4 was the smallest recent image. |
 
 ## Streaming
@@ -31,6 +33,7 @@ cahier des charges.
 | Date | Decision | Reason |
 |---|---|---|
 | 2026-11-30 | **Only one Spark application may write to a Delta table.** SS4 (B) and SS5 (A) both write `gold.labeled_predictions`, so they must run together: `run.py ss4 ss5`. | On S3, Delta only protects writes made by one driver (`S3SingleDriverLogStore`). Two applications could silently overwrite each other's commits. This is the only exception to "one spark-submit per job" (cahier 5.9). |
+| 2026-11-30 | After it creates the topics, `kafka-init` waits up to 30 s for their partitions. | Just after creating a topic, Kafka can report 0 partitions. The check then stopped the stack from time to time. |
 | 2026-11-30 | One step (`lake-init`) creates every table before the jobs start. | For the same reason, two jobs must not create the same table at the same time. |
 | 2026-11-30 | The ID of each Delta write (`txnAppId`) includes the ID of the streaming query. | Batch numbers restart at 0 with a new checkpoint. With a fixed ID, Delta would treat the new data as already saved and skip it. |
 | 2026-11-30 | Checkpoints are in a shared Docker volume, not in MinIO. | Checkpoints need atomic renames, which S3 storage does not have. It also matches `/checkpoints/<job>/<query>` in cahier 5.5. All Spark containers must therefore run on the same computer. |
@@ -56,6 +59,8 @@ cahier des charges.
 | 2026-11-30 | A patient has one payer, and at most one visit per day. | Otherwise, some claims would look like duplicates that are not in the truth. |
 | 2026-11-30 | The truth is saved to disk before its claim is sent. | After a crash, there can be truth without a claim, but never a claim without its truth. |
 | 2026-11-30 | The truth is in its own MinIO bucket, which the streaming account cannot read. | FR02: even a mistake in the scoring code cannot read the answers. |
+| 2026-11-30 | Procedures that need an authorization, and authorization and document errors, have higher weights. | Few diagnoses lead to these procedures. Without this, authorization errors are less than 3% of all errors, which is too few to learn from. |
+| 2026-11-30 | With Synthea data, half of the claims use a visit whose diagnosis can need an authorization. 80% of the suitable visits also get one more procedure that needs an authorization or a document. | Most usable Synthea visits are check-ups and dialysis. In the first CI run, 3 of the 8 error types never happened in 5,000 claims. After a first fix, each authorization error only happened once. **The mix of visits is therefore not the one in Synthea.** |
 | 2026-11-30 | The run ID of the generator is part of its random seed. | Restarting it with the same seed would bill the same visits again, as unintended duplicates. For identical runs, use the same `--seed` and `--run-id` with `--virtual-time`. |
 
 ## LLM
@@ -64,6 +69,11 @@ cahier des charges.
 |---|---|---|
 | 2026-11-30 | `<`, `>` and `&` are escaped in claim data. | A note containing `</claim_data>` cannot end the data block. |
 | 2026-11-30 | A retry never includes the model's refused answer. | That answer may repeat an instruction hidden in a claim, which would then be in the trusted part of the prompt. |
+| 2026-11-30 | If the first answer is refused or is an abstention, and the claim has a note, the second question is completely new. It leaves out the note, the first answer and its problems. | With prompt v1 on the real model, attacks hidden in a note made the model abstain on a claim that it normally explains. A first version of this change still listed the problems of the first answer. That was not enough: the note had influenced that answer, and three attacks still worked. It costs a second call for abstentions on claims with a note. |
+| 2026-11-30 | Prompt v2 is rejected. Its number will not be used again. | It could not explain a normal claim: both answers invented a reason, and the validator refused them. Its first test looked good only because most attacks "failed" when the model explained nothing. |
+| 2026-11-30 | An injection test fails if the model cannot explain the claim without an attack. | A model that never explains anything would look perfectly safe. |
+| 2026-11-30 | Some attacks are "held out": they are written before a change is tested. Once their results are used to change something, they become ordinary cases and new ones are written. | Otherwise, a prompt could pass its own test and still fail on new attacks. |
+| 2026-11-30 | The context window has 10,240 tokens. | Prompt v2 is longer than v1. With the largest claim, it needs up to 8,606 tokens. A test checks every prompt version. |
 | 2026-11-30 | Claims above 5,000 bytes get an abstention. | If the prompt is too long, its start, which has the safety rules, could be cut off. |
 | 2026-11-30 | The service stops after 18 s, and SS3 after 20 s. | The service's answer reaches SS3 in time, with the reason for the abstention. |
 

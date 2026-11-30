@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 import contracts
-from infra.kafka.create_topics import topic_settings
+from infra.kafka.create_topics import topic_settings, wait_for_partitions
 from infra.minio.init import LAKE_BUCKETS, TRUTH_BUCKET, accounts
 from scripts.wait_for_stack import status
 
@@ -203,6 +203,18 @@ def test_topics_are_created_from_the_contract():
     )
     assert topics["model.events"] == (1, {"cleanup.policy": "compact"})
     assert topics["claims.submitted.dlq"][1]["retention.ms"] == str(30 * day)
+
+
+def test_new_topics_are_given_time_to_appear():
+    answers = iter([0, 0, 6])
+    waited = []
+    assert wait_for_partitions(lambda: next(answers), sleep=waited.append) == 6
+    assert len(waited) == 2
+    # A wrong number is reported at once, and 0 only when the time is up.
+    assert wait_for_partitions(lambda: 3, sleep=waited.append) == 3
+    assert len(waited) == 2
+    assert wait_for_partitions(lambda: 0, seconds=5, sleep=waited.append) == 0
+    assert len(waited) == 12
 
 
 def test_postgres_table_matches_the_contract():

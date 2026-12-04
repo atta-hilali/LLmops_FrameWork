@@ -1,77 +1,50 @@
-# Phase 0 (Setup): Person B, remaining work
+# Person B: status and next steps
 
-State on 2026-11-30: A has not pushed a branch yet. `main` holds only `README.md`, the
-requirements spec v2.0. B's branch `AyoubK` holds what does not depend on A.
+Updated 2026-12-04, after PR #2 (Person A) was merged into `main` and `main` into
+`AyoubK`. Person B aligned with Person A's choices: shared contracts, topics, tables,
+stack, pinned requirements, and full-stack tests in GitHub Actions
+(see `docs/decisions.md`, "Agreed between Person A and Person B").
 
-## Done on this branch
+## Done
 
-| Task | Files |
-| --- | --- |
-| Shared tooling: Ruff + Black + pytest config, pre-commit hooks | `pyproject.toml`, `.pre-commit-config.yaml`, `requirements-dev.txt`, `.gitignore` |
-| 1. Kafka topics + DLQs, idempotent (script and unit tests) | `scripts/create_topics.py`, `config/kafka_topics.yaml`, `tests/unit/test_create_topics.py` |
-| 3a. Payer response contract + tests (1 valid, 3 invalid) | `contracts/payer_response.schema.json`, `tests/contract/test_payer_response_schema.py` |
-| 6. Open decisions table (choices left empty) | `docs/decisions.md` |
-| Component READMEs | `scripts/README.md`, `contracts/README.md` |
+| Item | Where |
+|---|---|
+| Agreed `payer.responses` cases (8) as a contract test | `tests/contract/test_response_contract.py` (`pytest -m contract`) |
+| Payer simulator: rules for PAYER-A to PAYER-D, reason codes, noise, 3-14 day delays, durable queue, Kafka service, CLI | `simulators/payer_simulator/` |
+| Scenarios S1, S4, S5 (rule changes) and S3 (generator setting only) | `simulators/scenarios/` |
+| Payer simulator tests: every rule type, scenarios before/on/after day 10, delays, noise rates, contract, agreement with the generator | `tests/unit/test_payer_simulator.py` |
+| Compose service `payer-simulator`; `make payer`, `make payer-status`, `make scenario S=...` | `docker-compose.yml`, `Makefile` |
+| Local streaming demo (folder instead of Kafka, Parquet instead of Delta) | `demos/stream_payer_responses/` |
 
-## Blocked: needs input from B (not A)
+## Waiting on a decision (A + B)
 
-- [ ] **Spec 3.6 (feedback message).** Paste it, then write `contracts/feedback.schema.json`
-      and `tests/contract/test_feedback_schema.py`. Known so far: topic `review.feedback`,
-      key `claim_id`, `schema_version`, `feedback_id` = UUID5 of `prediction_id` +
-      `reviewer_id`, simulated reviewer `reviewer_id = "SIM"`. Missing: the other fields
-      and the exact UUID5 namespace and concatenation rule.
-- [ ] **Postgres table definitions** (dashboard tables + review queue). The spec text is
-      needed before task 4 (`sql/postgres_init.sql`).
-- [ ] **B's draft files** (`denial-shield` folder): not found on this Mac. Compare them with
-      what is on this branch once located.
+1. **Rule date.** Task 3 says rules are checked against the date of service
+   (`rule_date: date_of_service`, the default). Then S1 and S4 take effect gradually
+   after day 10, because claims arrive up to 89 days after the visit. With
+   `rule_date: submission_date`, they switch sharply on day 10, as the D2 check
+   expects. Compare: `python -m simulators.payer_simulator simulate --scenario S1`
+   with and without `--rule-date submission_date`.
+2. **S3 (volume spike).** The volume is in the generator (`volume_spikes` in its
+   `config.yaml`). `make scenario S=S3` only prints the setting. How should it reach
+   the running generator?
+3. **S4 and S5 targets.** The cahier names no payer: S4 changes every payer; S5 makes
+   PAYER-C stop requiring the therapy plan for 97110.
+4. **`outcome` rule for SS4** is recorded in `docs/decisions.md` (decision 5).
+5. **Swap task:** which new error type to add to the claim generator, and on which branch.
+6. Not started: the review queue table, and the Postgres setup it needs.
 
-## Blocked: waits for A to push
+## For Person A (found while testing on an arm64 Mac)
 
-Do these after A pushes. First: `git fetch --all`, then read A's branch with
-`git log/diff main..origin/<A_BRANCH>`. Ask B before merging A's branch into this one.
+- `requirements/spark.txt` pins `xgboost-cpu==3.2.0`, which has no macOS wheel, so
+  `pip install -r requirements.txt` fails on a Mac (it needs `cmake` to build).
+  `xgboost==3.2.0` installs.
+- The full stack does not fit on B's Mac (8 GB memory, 4 GB for Docker), like on A's
+  computer: it is tested in GitHub Actions.
+- A pull request cannot use the Spark-package cache made on the `atta` branch, so its
+  first CI run downloads from Maven Central, which failed once (it passed on retry).
 
-- [ ] **Reconcile tooling.** If A also added `pyproject.toml` / pre-commit / CI, keep A's
-      and drop or merge B's (`pyproject.toml`, `.pre-commit-config.yaml`,
-      `requirements-dev.txt`). Pin versions the same way A does.
-- [ ] **Taxonomy:** if `contracts/taxonomy.yaml` exists, it is the source of truth for
-      prediction categories and evidence status (silver.predictions, gold tables).
-- [ ] **Task 1, `make topics`:** add a small Makefile target (separate commit, listed in
-      the PR) that waits for the Kafka healthcheck and runs `scripts/create_topics.py` with
-      `KAFKA_BOOTSTRAP_SERVERS` from A's `.env` / Compose. Run it twice to prove idempotency.
-- [ ] **Task 2, `scripts/create_tables.py` + `make tables`:** MinIO bucket + every Delta
-      table of spec 3.2 (bronze, silver, gold, truth) with explicit schemas. Columns must
-      match A's claim/prediction schemas and B's response/feedback schemas; report every
-      mismatch to B. Bucket name, MinIO endpoint/credentials, Spark and Delta versions
-      come from A's Compose file; check that each image has an arm64 build.
-- [ ] **Task 4, Postgres init:** `sql/postgres_init.sql` mounted in A's Postgres service
-      (small Compose change in its own commit), plus the command for a running container:
-      `docker compose exec -T postgres psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" < sql/postgres_init.sql`
-      (service and variable names to be checked against A's Compose).
-- [ ] **Task 5, review A's stack:** follow the README alone on the arm64 Mac, record every
-      problem in `docs/review-phase0-B.md` (what failed / fix / does A need to act).
-- [ ] **`make test` + CI:** make sure the contract and unit tests run in A's `make test`
-      and in A's CI; add them in a small separate commit if not.
-- [ ] **D1 check:** `make up` healthy → `make topics` and `make tables` (both twice) →
-      produce 1 valid claim + 1 valid response → minimal Spark job or A's SS1 writes
-      `bronze.claims_raw` / `bronze.responses_raw` → read the rows back from Delta → 1
-      malformed message lands in its `.dlq` (if A's SS1 does not do DLQ routing yet,
-      report it; SS1 is A's) → write the exact commands down for A.
-- [ ] **PR:** merge `main` in (show B any conflict in A's files first), open
-      `AyoubK → main` listing every change to A's files (Makefile, Compose, CI,
-      README).
+## Next for Person B
 
-## Open questions for A and B
-
-1. Which spec is the reference: Denial Shield (Kafka/Spark/Delta) or `README.md` v2.0 on main?
-   Should the Denial Shield spec go into the repo (e.g. `docs/spec.md`)?
-2. DLQ topics: same partitions as the source, delete policy, 30-day retention for all
-   (proposed in `config/kafka_topics.yaml`)? Including `model.events.dlq`, whose source topic is compacted?
-3. `payer.responses.claim_status`: allowed values (`PAID` / `DENIED` / `PARTIAL`?).
-4. Must a `REDUCED` line carry `group_code` + `carc` (e.g. CO-45), like `DENIED`?
-5. Strict schemas (`additionalProperties: false`) everywhere, so that any unexpected field
-   goes to the DLQ? A's schemas must follow the same rule.
-6. Bronze column names for Kafka metadata (`kafka_offset`, `kafka_partition`,
-   `ingest_time`?). They are shared by SS1 (A) and create_tables (B).
-7. Python version and dependency pinning (lock file or pinned requirements).
-8. Slow network on B's Mac (about 20 KB/s measured): pulling the Kafka/Spark/MinIO images
-   for D1 may need another network.
+SS2 (features), SS4 (outcomes, in one application with SS5), SS6 (metrics and the
+Postgres copy), the risk model, datasets, fine-tuning, promotion and rollback:
+see `docs/person-a.md`, "What Person B's parts must provide".

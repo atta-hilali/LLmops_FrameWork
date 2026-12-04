@@ -426,6 +426,26 @@ services:
       lake-init: {condition: service_completed_successfully}
       kafka-init: {condition: service_completed_successfully}
 
+  # Payer simulator (Person B). `make payer`, `make scenario S=S1`, `make payer-status`.
+  payer-simulator:
+    <<: *app
+    profiles: [jobs]
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "simulators.payer_simulator"]
+    command: ["run"]
+    environment:
+      <<: *truth-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SIM_CLOCK_FILE: /data/sim/clock.json
+      SIM_SECONDS_PER_DAY: ${SIM_SECONDS_PER_DAY}
+      PAYER_QUEUE_DB: /data/payer/queue.sqlite
+      PAYER_SCENARIOS_FILE: /data/payer/active_scenarios.txt
+      PAYER_TRUTH_JSONL: /data/truth/payer_outcomes.jsonl
+    volumes: ["app-data:/data"]
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+      minio-init: {condition: service_completed_successfully}
+
   # --- Commands that run once ---
   generator:
     <<: *app

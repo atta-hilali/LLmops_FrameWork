@@ -1,0 +1,11 @@
+# S4 Deadline tightened (cahier 4.4): the filing deadline drops from 90 to 60 days.
+# Expected: timely-filing denials rise, retrain. The generator sends 10% of claims
+# 61 to 89 days after the visit, so they become late (docs/decisions.md).
+# The cahier names no payer, so every payer changes.
+id: S4
+description: Filing deadline drops from 90 to 60 days for every payer from day 10
+changes:
+  - {payer: PAYER-A, rule: A-FILING, from_day: 10, params: {days: 60}}
+  - {payer: PAYER-B, rule: B-FILING, from_day: 10, params: {days: 60}}
+  - {payer: PAYER-C, rule: C-FILING, from_day: 10, params: {days: 60}}
+  - {payer: PAYER-D, rule: D-FILING, from_day: 10, params: {days: 60}}

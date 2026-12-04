@@ -179,7 +179,7 @@ def test_every_job_has_one_executor_and_all_jobs_fit_on_the_workers():
 def test_only_the_simulators_receive_the_truth_password():
     for name, service in compose()["services"].items():
         settings = " ".join(service.get("environment", {}))
-        if name not in ("generator", "minio-init"):
+        if name not in ("generator", "payer-simulator", "minio-init"):
             assert "TRUTH" not in settings, name
 
 

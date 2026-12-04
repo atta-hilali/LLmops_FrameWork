@@ -1,0 +1,60 @@
+# Rules of PAYER-C. At the start they match the claim generator exactly
+# (docs/person-a.md, "Payer simulator", point 3), so clean claims are paid and
+# every injected error is denied. Scenarios (simulators/scenarios/) change them.
+#
+# effective_from / effective_until: compared with the claim's date of service
+# (config.yaml: rule_date). until = null means open-ended; until is exclusive.
+# "from_codes" and "requires_auth" read simulators/claim_generator/codes.py.
+
+schema_version: "1.0"
+payer_id: PAYER-C
+answer_delay_days: [3, 7]   # simulated days, sampled per claim (always within 3-14)
+
+rules:
+  - id: C-ELIGIBILITY
+    type: patient_eligibility
+    effective_from: 2025-01-01
+    effective_until: null
+    params: {}                            # deny when the patient ID check digit is wrong
+
+  - id: C-FILING
+    type: filing_deadline
+    effective_from: 2025-01-01
+    effective_until: null
+    params: {days: 90}                    # submission date - date of service
+
+  - id: C-DUPLICATE
+    type: duplicate_detection
+    effective_from: 2025-01-01
+    effective_until: null
+    params: {}                            # same patient, date and lines, another claim_id
+
+  - id: C-COVERAGE
+    type: coverage_by_plan_type
+    effective_from: 2025-01-01
+    effective_until: null
+    params: {not_covered: {}}             # plan_type -> procedure codes; none at the start
+
+  - id: C-AUTH
+    type: authorization_required
+    effective_from: 2025-01-01
+    effective_until: null
+    params: {procedures: requires_auth, exempt: []}
+
+  - id: C-ATTACHMENT
+    type: attachment_required
+    effective_from: 2025-01-01
+    effective_until: null
+    params: {documents: from_codes, exempt: []}
+
+  - id: C-CODING
+    type: coding_consistency
+    effective_from: 2025-01-01
+    effective_until: null
+    params: {families: from_codes}
+
+  - id: C-FEE-CAP
+    type: fee_schedule_cap
+    effective_from: 2025-01-01
+    effective_until: null
+    params: {fee_schedule: from_codes}    # allowed = fee x units; above it the line is REDUCED

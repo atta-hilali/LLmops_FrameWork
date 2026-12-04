@@ -1,41 +1,30 @@
-# contracts/
+# Contracts
 
-JSON Schemas (draft 2020-12) for every Kafka message. They are the contract between
-producers and consumers: a message that fails its schema goes to the topic's `.dlq`.
+The formats shared by every part of the project. The code reads these files
+directly. A change needs the agreement of Person A and Person B, and a new
+version number.
 
-| Schema | Topic | Owner | Spec | Status |
-| --- | --- | --- | --- | --- |
-| `payer_response.schema.json` | `payer.responses` | B | 3.4 | draft v1.0 |
-| `feedback.schema.json` | `review.feedback` | B | 3.6 | not written yet: spec 3.6 missing |
-| claim schema | `claims.submitted` | A | 3.3 | on A's branch |
-| prediction schema | `predictions` | A | 3.5 | on A's branch |
-
-**Use it alone.**
+| File | Content |
+|---|---|
+| `schemas/*.schema.json` | The messages of each Kafka topic, dead letters, evaluation reports and release bundles |
+| `topics.yaml` | Kafka topics: key, partitions and how long messages are kept |
+| `tables.yaml` | Delta tables: columns, key and who writes them |
+| `features.yaml` | Streaming features, and the exact inputs of the risk model |
+| `taxonomy.yaml` | Denial categories, and the category of each injected error |
 
 ```python
-import json
-from jsonschema import Draft202012Validator, FormatChecker
+import contracts
 
-schema = json.load(open("contracts/payer_response.schema.json"))
-Draft202012Validator(schema, format_checker=FormatChecker()).validate(message)
+contracts.validation_errors("claim", message)  # an empty list means it is valid
+contracts.tables()["silver.claims"]["columns"]
 ```
 
-**Inputs.** A JSON message. **Outputs.** Valid / a list of validation errors.
+A message with an unknown `schema_version` goes to the dead-letter topic. New
+optional fields are accepted.
 
-**Rules.**
-- Every message has a `schema_version`. A breaking change bumps it and needs a PR reviewed
-  by the other person.
-- Unknown top-level fields are rejected (`additionalProperties: false`), so a producer bug
-  shows up in the DLQ instead of silently passing.
-- Each schema has contract tests in `tests/contract/`: the spec example (valid) plus at
-  least three invalid examples.
+**Test:** `pytest tests/unit/test_contracts.py`. It includes the examples from
+the cahier, copied without changes.
 
-## payer_response.schema.json: choices to confirm
-
-- `claim_status` is any non-empty string. Spec 3.4 shows only `PARTIAL`; the allowed values
-  are an open question.
-- A `DENIED` line must carry `group_code` and `carc` and must have `paid = 0`. `REDUCED`
-  lines have no extra rule yet.
-- `response_id` must look like `R-` plus at least 6 digits (the payer simulator is B's). The
-  format of `claim_id` belongs to A's claim schema, so only "non-empty" is enforced here.
-- `group_code` is limited to the X12 group codes CO, CR, OA, PI, PR.
+`pytest -m contract` runs the agreed `payer.responses` cases (Person B), in
+`tests/contract/test_response_contract.py`: what the shared response schema must
+accept or refuse.

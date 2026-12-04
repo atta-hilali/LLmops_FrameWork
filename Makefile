@@ -1,0 +1,91 @@
+# Denial Shield commands. Run "make help" for the list.
+# Before the first "make up": cp .env.example .env, then change the passwords.
+
+# Delta must be the release built for this Spark version (Scala 2.13). The Spark
+# image installs io.delta:delta-spark_4.1_2.13, which is built for Spark 4.1.
+# tests/unit/test_project.py checks that every file uses these versions.
+SPARK_VERSION := 4.1.4
+DELTA_VERSION := 4.4.1
+export SPARK_VERSION DELTA_VERSION
+
+COMPOSE := docker compose
+JOBS := $(COMPOSE) --profile jobs
+RATE ?=
+DURATION ?=
+ARGS ?=
+
+.DEFAULT_GOAL := help
+.PHONY: help env up down reset ps logs package generate ss1 ss3 ss5 drift demo \
+        lint test test-llm load-test failure-test real-llm-test e2e dashboards coverage
+
+help:  ## Show the commands
+	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
+
+env:
+	@test -f .env || { echo "There is no .env file. Run: cp .env.example .env"; exit 1; }
+	@! grep -q '=change-me' .env || { echo "Change every change-me password in .env"; exit 1; }
+
+up: env  ## Build and start the stack, and wait until it is ready
+	$(COMPOSE) build
+	$(COMPOSE) up -d || { python3 scripts/wait_for_stack.py 0; exit 1; }
+	python3 scripts/wait_for_stack.py
+
+down:  ## Stop the stack and keep the data
+	$(COMPOSE) --profile '*' down
+
+reset:  ## Stop the stack and delete all its data
+	$(COMPOSE) --profile '*' down --volumes
+
+ps:  ## Show the state of every container
+	$(COMPOSE) --profile '*' ps --all
+
+logs:  ## Follow the logs, for example: make logs ARGS=ss3
+	$(COMPOSE) --profile '*' logs --follow --tail 100 $(ARGS)
+
+package:  ## Build dist/shield.zip
+	python3 scripts/package.py
+
+generate: env  ## Send claims, for example: make generate RATE=20 DURATION=600
+	$(COMPOSE) run --rm generator $(if $(RATE),--rate $(RATE)) $(if $(DURATION),--duration $(DURATION)) $(ARGS)
+
+ss1: env  ## Start SS1 (ingest)
+	$(JOBS) up -d ss1
+
+ss3: env  ## Start SS3 (scoring)
+	$(JOBS) up -d ss3
+
+ss5: env  ## Start SS5 (feedback). Once SS4 exists, they must share one application
+	$(JOBS) up -d ss5
+
+drift: env  ## Start the drift monitor
+	$(JOBS) up -d drift-monitor
+
+demo: up ss1 ss3 ss5 drift  ## Start everything, then send claims for 10 minutes
+	$(COMPOSE) run --rm generator --duration 600 --malformed-rate 0.01
+
+lint:  ## Check the code style
+	ruff check .
+
+test:  ## Run every test that needs no running service
+	pytest
+
+test-llm:  ## Test prompt injection on the real model (Ollama must be running)
+	pytest -m integration tests/integration
+
+e2e: env  ## Test the whole pipeline on the running stack
+	python3 scripts/e2e.py pipeline
+
+failure-test: env  ## Kill the jobs while they work, then check that no row is lost or doubled
+	python3 scripts/e2e.py failure
+
+load-test: env  ## Send 100 claims per second for 5 minutes, then check that the lag recovers
+	python3 scripts/e2e.py load
+
+real-llm-test: env  ## Test the whole pipeline with the real LLM (LLM_BACKEND=ollama)
+	python3 scripts/e2e.py real-llm
+
+dashboards:  ## Build the Grafana dashboards again
+	python3 -m monitoring.grafana.build_dashboards
+
+coverage:  ## Show Synthea mapping coverage: make coverage ARGS=path/to/csv
+	python3 -m simulators.claim_generator.synthea.loader --dir $(ARGS)

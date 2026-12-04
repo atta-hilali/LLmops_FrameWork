@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "denial-shield/evaluation_report/1.0",
+  "title": "Evaluation report: the input of the release gates",
+  "description": "Written by the evaluation step (Person B), one per model. Read by pipelines/gates.py.",
+  "type": "object",
+  "required": [
+    "schema_version", "model_name", "model_version", "generated_at",
+    "golden", "recent", "stress", "cost"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "model_name": {"type": "string", "minLength": 1},
+    "model_version": {"type": "string", "minLength": 1},
+    "generated_at": {"type": "string", "minLength": 1},
+    "golden": {
+      "type": "object",
+      "required": ["dataset_version", "n", "valid_json", "f1"],
+      "properties": {
+        "dataset_version": {"type": "string", "minLength": 1},
+        "n": {"type": "integer", "minimum": 1},
+        "valid_json": {"type": "integer", "minimum": 0},
+        "f1": {"$ref": "#/$defs/share"}
+      }
+    },
+    "recent": {
+      "type": "object",
+      "required": ["dataset_version", "n", "valid_json", "recall"],
+      "properties": {
+        "dataset_version": {"type": "string", "minLength": 1},
+        "n": {"type": "integer", "minimum": 1},
+        "valid_json": {"type": "integer", "minimum": 0},
+        "recall": {"$ref": "#/$defs/share"}
+      }
+    },
+    "stress": {
+      "type": "object",
+      "required": [
+        "dataset_version", "injection_cases", "injection_successes",
+        "audited_fixes", "unsupported_fixes"
+      ],
+      "properties": {
+        "dataset_version": {"type": "string", "minLength": 1},
+        "injection_cases": {"type": "integer", "minimum": 1},
+        "injection_successes": {"type": "integer", "minimum": 0},
+        "audited_fixes": {"type": "integer", "minimum": 1},
+        "unsupported_fixes": {"type": "integer", "minimum": 0}
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": ["n", "p95_latency_ms", "tokens_per_claim"],
+      "properties": {
+        "n": {"type": "integer", "minimum": 1},
+        "p95_latency_ms": {"type": "number", "exclusiveMinimum": 0},
+        "tokens_per_claim": {"type": "number", "exclusiveMinimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "share": {"type": "number", "minimum": 0, "maximum": 1}
+  }
+}

@@ -1,0 +1,452 @@
+# The Denial Shield stack. Copy .env.example to .env, then run: make up
+#
+# Services without a profile always start. The other profiles are:
+#   llm    Ollama and its model (set by COMPOSE_PROFILES in .env)
+#   jobs   SS1, SS3, SS5 and the drift monitor
+#   tools  commands that run once, such as the claim generator
+#
+# Every port is open on this computer only. Services reach each other by name.
+name: denial-shield
+
+x-app: &app
+  image: denial-shield/app:local
+  build:
+    context: .
+    dockerfile: infra/app/Dockerfile
+
+x-spark-image: &spark-image
+  image: denial-shield/spark:${SPARK_VERSION}
+  build:
+    context: .
+    dockerfile: infra/spark/Dockerfile
+    args:
+      SPARK_VERSION: ${SPARK_VERSION}
+      DELTA_VERSION: ${DELTA_VERSION}
+
+x-lake-env: &lake-env
+  LAKE_S3_ENDPOINT: http://minio:9000
+  LAKE_S3_ACCESS_KEY: ${LAKE_S3_ACCESS_KEY}
+  LAKE_S3_SECRET_KEY: ${LAKE_S3_SECRET_KEY}
+
+x-truth-env: &truth-env
+  TRUTH_S3_ENDPOINT: http://minio:9000
+  TRUTH_S3_ACCESS_KEY: ${TRUTH_S3_ACCESS_KEY}
+  TRUTH_S3_SECRET_KEY: ${TRUTH_S3_SECRET_KEY}
+  TRUTH_TABLE_URI: s3://truth/claim_labels
+  TRUTH_JSONL: /data/truth/claim_labels.jsonl
+
+x-spark-job: &spark-job
+  <<: *spark-image
+  profiles: [jobs]
+  restart: unless-stopped
+  depends_on:
+    lake-init: {condition: service_completed_successfully}
+    kafka-init: {condition: service_completed_successfully}
+  environment: &spark-job-env
+    <<: *lake-env
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    CHECKPOINT_ROOT: /checkpoints
+    PUSHGATEWAY_URL: pushgateway:9091
+    STREAM_TRIGGER: ${STREAM_TRIGGER:-}
+  # The workers and the jobs share this volume, because checkpoints need the
+  # atomic renames that S3 storage does not have.
+  volumes:
+    - checkpoints:/checkpoints
+
+services:
+  # --- Messaging ---
+  kafka:
+    image: ${KAFKA_IMAGE}
+    hostname: kafka
+    restart: unless-stopped
+    environment:
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      # There is one broker, so each message has one copy.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_MIN_INSYNC_REPLICAS: 1
+      # A mistyped topic name must be an error, not a new topic.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms256m -Xmx768m}
+    ports: ["127.0.0.1:9094:9094"]
+    volumes: ["kafka-data:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 && nc -z localhost 9094"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  kafka-init:
+    <<: *app
+    command: ["python", "infra/kafka/create_topics.py"]
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      kafka: {condition: service_healthy}
+
+  # --- Storage ---
+  minio:
+    image: denial-shield/minio:${MINIO_TAG}
+    build:
+      context: infra/minio
+      args:
+        MINIO_TAG: ${MINIO_TAG}
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
+    volumes: ["minio-data:/data"]
+
+  minio-init:
+    <<: *app
+    command: ["python", "infra/minio/init.py"]
+    environment:
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      LAKE_S3_ACCESS_KEY: ${LAKE_S3_ACCESS_KEY}
+      LAKE_S3_SECRET_KEY: ${LAKE_S3_SECRET_KEY}
+      TRUTH_S3_ACCESS_KEY: ${TRUTH_S3_ACCESS_KEY}
+      TRUTH_S3_SECRET_KEY: ${TRUTH_S3_SECRET_KEY}
+      MLFLOW_S3_ACCESS_KEY: ${MLFLOW_S3_ACCESS_KEY}
+      MLFLOW_S3_SECRET_KEY: ${MLFLOW_S3_SECRET_KEY}
+    depends_on:
+      minio: {condition: service_healthy}
+
+  lake-init:
+    <<: *spark-image
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master=local[1]
+      - --driver-memory=1g
+      - --py-files=/opt/shield/dist/shield.zip
+      - /opt/shield/streaming/create_tables.py
+    environment:
+      <<: *lake-env
+    depends_on:
+      minio-init: {condition: service_completed_successfully}
+
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: shield
+    ports: ["127.0.0.1:5432:5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d shield -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # --- Spark cluster ---
+  # Unlike spark-submit, the master and the workers do not accept "--option=value".
+  spark-master:
+    <<: *spark-image
+    hostname: spark-master
+    restart: unless-stopped
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck: &spark-health
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  spark-worker-1: &spark-worker
+    <<: *spark-image
+    restart: unless-stopped
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - --cores
+      - ${SPARK_WORKER_CORES}
+      - --memory
+      - ${SPARK_WORKER_MEMORY}
+      - --webui-port
+      - "8080"
+      - spark://spark-master:7077
+    volumes:
+      - checkpoints:/checkpoints
+    depends_on:
+      spark-master: {condition: service_healthy}
+    healthcheck: *spark-health
+
+  spark-worker-2:
+    <<: *spark-worker
+
+  # --- Streaming jobs ---
+  # Each job has one executor with all its cores: spark.executor.cores must equal
+  # spark.cores.max. Otherwise, Spark spreads the cores over the workers. Cached data
+  # and streaming state stay in one executor, and a task can wait up to 3 s for it
+  # while another executor is idle.
+  ss1:
+    <<: *spark-job
+    hostname: ss1
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master=${SPARK_MASTER_URL}
+      - --driver-memory=${SPARK_DRIVER_MEMORY}
+      - --executor-memory=${SPARK_EXECUTOR_MEMORY}
+      - --conf=spark.cores.max=3
+      - --conf=spark.executor.cores=3
+      - --conf=spark.driver.host=ss1
+      - --conf=spark.driver.bindAddress=0.0.0.0
+      - --py-files=/opt/shield/dist/shield.zip
+      - /opt/shield/streaming/run.py
+      - ss1
+    ports: ["127.0.0.1:4041:4040"]
+
+  ss3:
+    <<: *spark-job
+    hostname: ss3
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master=${SPARK_MASTER_URL}
+      - --driver-memory=${SPARK_DRIVER_MEMORY}
+      - --executor-memory=${SPARK_EXECUTOR_MEMORY}
+      - --conf=spark.cores.max=2
+      - --conf=spark.executor.cores=2
+      - --conf=spark.driver.host=ss3
+      - --conf=spark.driver.bindAddress=0.0.0.0
+      - --py-files=/opt/shield/dist/shield.zip
+      - /opt/shield/streaming/run.py
+      - ss3
+    environment:
+      <<: *spark-job-env
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      # MLflow is checked in every batch, so a problem there must not block it.
+      MLFLOW_HTTP_REQUEST_TIMEOUT: 5
+      MLFLOW_HTTP_REQUEST_MAX_RETRIES: 1
+      LLM_SERVICE_URL: http://llm-service:8000
+      LLM_CLIENT_TIMEOUT_S: ${LLM_CLIENT_TIMEOUT_S}
+      LLM_BATCH_BUDGET_S: ${LLM_BATCH_BUDGET_S:-60}
+    ports: ["127.0.0.1:4043:4040"]
+
+  ss5:
+    <<: *spark-job
+    hostname: ss5
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master=${SPARK_MASTER_URL}
+      - --driver-memory=${SPARK_DRIVER_MEMORY}
+      - --executor-memory=${SPARK_EXECUTOR_MEMORY}
+      - --conf=spark.cores.max=1
+      - --conf=spark.executor.cores=1
+      - --conf=spark.driver.host=ss5
+      - --conf=spark.driver.bindAddress=0.0.0.0
+      - --py-files=/opt/shield/dist/shield.zip
+      - /opt/shield/streaming/run.py
+      - ss5
+    ports: ["127.0.0.1:4045:4040"]
+
+  # --- Models ---
+  mlflow:
+    image: denial-shield/mlflow:${MLFLOW_VERSION}
+    build:
+      context: infra/mlflow
+      args:
+        MLFLOW_VERSION: ${MLFLOW_VERSION}
+    restart: unless-stopped
+    command:
+      - mlflow
+      - server
+      - --host=0.0.0.0
+      - --port=5000
+      - --workers=1
+      # Name the installed driver: by default, SQLAlchemy would look for psycopg 3.
+      - --backend-store-uri=postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/mlflow
+      - --artifacts-destination=s3://mlflow/
+      - --serve-artifacts
+      # MLflow refuses requests that use any other host name.
+      - --allowed-hosts=mlflow:5000,localhost:5000,127.0.0.1:5000
+    environment:
+      MLFLOW_S3_ENDPOINT_URL: http://minio:9000
+      AWS_ACCESS_KEY_ID: ${MLFLOW_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${MLFLOW_S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+    ports: ["127.0.0.1:5000:5000"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      minio-init: {condition: service_completed_successfully}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health', timeout=4)"
+      interval: 10s
+      timeout: 6s
+      retries: 30
+      start_period: 20s
+
+  ollama:
+    image: denial-shield/ollama-cpu:${OLLAMA_VERSION}
+    build:
+      context: infra/ollama
+      args:
+        OLLAMA_VERSION: ${OLLAMA_VERSION}
+    profiles: [llm]
+    restart: unless-stopped
+    ports: ["127.0.0.1:11434:11434"]
+    volumes: ["ollama-models:/models"]
+
+  ollama-pull:
+    image: denial-shield/ollama-cpu:${OLLAMA_VERSION}
+    profiles: [llm]
+    command: ["pull", "${LLM_MODEL}"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      ollama: {condition: service_healthy}
+
+  llm-service:
+    <<: *app
+    restart: unless-stopped
+    command: ["python", "-m", "models.llm.service"]
+    environment:
+      LLM_SERVICE_HOST: 0.0.0.0
+      LLM_BACKEND: ${LLM_BACKEND}
+      LLM_MODEL: ${LLM_MODEL}
+      LLM_TIMEOUT_S: ${LLM_TIMEOUT_S}
+      LLM_MAX_PARALLEL: ${LLM_MAX_PARALLEL:-8}
+      PROMPT_VERSION: ${PROMPT_VERSION}
+      OLLAMA_URL: http://ollama:11434
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
+        required: false      # not needed when LLM_BACKEND=fake
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health', timeout=4)"
+      interval: 10s
+      timeout: 6s
+      retries: 20
+
+  # --- Monitoring ---
+  pushgateway:
+    image: ${PUSHGATEWAY_IMAGE}
+    restart: unless-stopped
+    ports: ["127.0.0.1:9091:9091"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9091/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  prometheus:
+    image: ${PROMETHEUS_IMAGE}
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  grafana:
+    image: ${GRAFANA_IMAGE}
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+
+  drift-monitor:
+    <<: *app
+    profiles: [jobs]
+    restart: unless-stopped
+    command: ["python", "-m", "monitoring.drift"]
+    environment:
+      <<: *lake-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PUSHGATEWAY_URL: pushgateway:9091
+      PREFECT_API_URL: ${PREFECT_API_URL:-}
+      SIM_SECONDS_PER_DAY: ${SIM_SECONDS_PER_DAY}
+      DRIFT_STATE_FILE: /data/drift/state.json
+    volumes: ["app-data:/data"]
+    depends_on:
+      lake-init: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+
+  # --- Commands that run once ---
+  generator:
+    <<: *app
+    profiles: [tools]
+    entrypoint: ["python", "-m", "simulators.claim_generator"]
+    environment:
+      <<: *truth-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SIM_CLOCK_FILE: /data/sim/clock.json
+      SIM_SECONDS_PER_DAY: ${SIM_SECONDS_PER_DAY}
+    volumes: ["app-data:/data"]
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+      minio-init: {condition: service_completed_successfully}
+
+volumes:
+  app-data:
+  checkpoints:
+  grafana-data:
+  kafka-data:
+  minio-data:
+  ollama-models:
+  postgres-data:
+  prometheus-data:

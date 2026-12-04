@@ -1,0 +1,66 @@
+# Synthea uses SNOMED CT. Claims use ICD-10-CM and CPT. This file maps one to the other.
+# Every target code must exist in codes.py (checked by tests/unit/test_synthea.py).
+# Codes not listed here are skipped and counted by the coverage report.
+version: "1.0"
+
+# SNOMED CT condition -> ICD-10-CM
+conditions:
+  "59621000": I10            # Essential hypertension
+  "53741008": I25.10         # Coronary heart disease
+  "44054006": E11.9          # Type 2 diabetes
+  "55822004": E78.5          # Hyperlipidemia
+  "302870006": E78.1         # Hypertriglyceridemia
+  "162864005": E66.9         # Obesity (BMI 30+)
+  "15777000": R73.03         # Prediabetes
+  "714628002": R73.03        # Prediabetes (newer Synthea versions)
+  "195967001": J45.909       # Asthma
+  "233678006": J45.909       # Childhood asthma
+  "10509002": J20.9          # Acute bronchitis
+  "195662009": J02.9         # Acute viral pharyngitis
+  "43878008": J02.0          # Streptococcal sore throat
+  "444814009": J01.90        # Viral sinusitis
+  "75498004": J01.90         # Acute bacterial sinusitis
+  "40055000": J32.9          # Chronic sinusitis
+  "65363002": H66.90         # Otitis media
+  "239873007": M17.9         # Osteoarthritis of knee
+  "239872002": M16.9         # Osteoarthritis of hip
+  "279039007": M54.50        # Low back pain
+  "278860009": M54.50        # Chronic low back pain
+  "128613002": G40.909       # Seizure disorder
+  "431855005": N18.1         # Chronic kidney disease stage 1
+  "431856006": N18.2         # Chronic kidney disease stage 2
+  "433144002": N18.30        # Chronic kidney disease stage 3
+  "431857002": N18.4         # Chronic kidney disease stage 4
+  "46177005": N18.6          # End-stage renal disease
+  "271737000": D64.9         # Anemia
+  "72892002": Z34.90         # Normal pregnancy
+  "44465007": S93.409A       # Sprain of ankle
+  "284549007": S61.419A      # Laceration of hand
+  "283371005": S51.819A      # Laceration of forearm
+  "283385000": S71.119A      # Laceration of thigh
+  "284551006": S91.319A      # Laceration of foot
+
+# SNOMED CT procedure -> CPT. "diagnosis" is added to the claim when the procedure
+# is done for screening, where Synthea gives no reason.
+procedures:
+  "71651007": {cpt: "77067", diagnosis: Z12.31}   # Mammography
+  "73761001": {cpt: "45378", diagnosis: Z12.11}   # Colonoscopy
+  "288086009": {cpt: "12001"}                     # Suture open wound
+  "399208008": {cpt: "71046"}                     # Chest X-ray
+  "29303009": {cpt: "93000"}                      # Electrocardiogram
+  "40701008": {cpt: "93306"}                      # Echocardiography
+  "23426006": {cpt: "94010"}                      # Measurement of respiratory function
+  "252160004": {cpt: "81025"}                     # Standard pregnancy test
+  "609588000": {cpt: "27447"}                     # Total knee replacement
+  "265764009": {cpt: "90935", diagnosis: N18.6}   # Renal dialysis
+  "171207006": {cpt: "96127"}                     # Depression screening
+  "710841007": {cpt: "96127"}                     # Assessment of anxiety
+
+# Synthea encounter class -> visit code. "checkup" picks the code for the patient's age.
+encounters:
+  ambulatory: "99213"
+  outpatient: "99214"
+  urgentcare: "99213"
+  emergency: "99283"
+  inpatient: "99232"
+  wellness: checkup

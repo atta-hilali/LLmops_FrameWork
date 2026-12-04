@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "denial-shield/prediction/1.0",
+  "title": "Prediction message (topic predictions)",
+  "type": "object",
+  "required": [
+    "schema_version", "prediction_id", "claim_id", "event_time", "risk_score",
+    "risk_level", "issues", "evidence_status", "abstained", "explained_by",
+    "versions", "latency_ms"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "prediction_id": {"type": "string", "minLength": 1},
+    "claim_id": {"type": "string", "minLength": 1},
+    "event_time": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+    },
+    "risk_score": {"type": "number", "minimum": 0, "maximum": 1},
+    "risk_level": {"enum": ["low", "medium", "high"]},
+    "issues": {"type": "array", "items": {"$ref": "#/$defs/issue"}},
+    "evidence_status": {"enum": ["sufficient", "incomplete", "conflicting"]},
+    "abstained": {"type": "boolean"},
+    "abstain_reason": {"type": ["string", "null"]},
+    "explained_by": {"enum": ["llm", "none"]},
+    "versions": {
+      "type": "object",
+      "required": ["risk_model", "features"],
+      "properties": {
+        "risk_model": {"type": "string", "minLength": 1},
+        "llm": {"type": ["string", "null"]},
+        "prompt": {"type": ["string", "null"]},
+        "features": {"type": "string", "minLength": 1},
+        "taxonomy": {"type": "string", "minLength": 1}
+      }
+    },
+    "latency_ms": {
+      "type": "object",
+      "required": ["risk"],
+      "properties": {
+        "risk": {"type": "integer", "minimum": 0},
+        "llm": {"type": ["integer", "null"], "minimum": 0}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "$comment": "An abstention never carries an explanation.",
+      "if": {"properties": {"abstained": {"const": true}}},
+      "then": {
+        "properties": {"issues": {"maxItems": 0}, "explained_by": {"const": "none"}}
+      }
+    },
+    {
+      "$comment": "An LLM explanation has at least one issue and names its model and prompt.",
+      "if": {"properties": {"explained_by": {"const": "llm"}}},
+      "then": {
+        "properties": {
+          "issues": {"minItems": 1},
+          "versions": {
+            "required": ["llm", "prompt"],
+            "properties": {"llm": {"type": "string"}, "prompt": {"type": "string"}}
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "issue": {
+      "type": "object",
+      "required": ["line_ids", "category", "reason", "evidence", "suggested_fix"],
+      "properties": {
+        "line_ids": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "category": {
+          "enum": [
+            "documentation", "coding", "eligibility_coverage", "prior_authorization",
+            "duplicate", "timely_filing", "pricing_contract", "administrative", "unknown"
+          ]
+        },
+        "reason": {"type": "string", "minLength": 1},
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "suggested_fix": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

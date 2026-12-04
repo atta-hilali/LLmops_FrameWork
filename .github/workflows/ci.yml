@@ -1,0 +1,145 @@
+name: CI
+
+on:
+  push:
+    branches: [atta]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  tests:
+    name: Lint, unit, contract and stream tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "requirements/*.txt"
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install
+        run: pip install -r requirements.txt && pip check
+      - name: Lint
+        run: ruff check .
+      - name: Restore the Spark packages
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.ivy2.5.2
+          key: spark-packages-${{ hashFiles('tests/conftest.py') }}
+      - name: Download the Spark packages
+        # Maven Central sometimes refuses a download, so try up to 5 times.
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if PYTHONPATH=. python .github/scripts/download_spark_packages.py; then exit 0; fi
+            echo "::warning::Attempt $attempt to download the Spark packages failed"
+            rm -rf ~/.ivy2.5.2
+            sleep $((attempt * 20))
+          done
+          exit 1
+      - name: Unit, contract and stream tests
+        timeout-minutes: 25
+        # A test that gets stuck stops the run after 4 minutes and shows every thread.
+        run: |
+          set -o pipefail
+          pytest -v --tb=short --durations=10             -o faulthandler_timeout=240 -o faulthandler_exit_on_timeout=true             2>&1 | tee pytest.log
+      - name: Show the test results
+        if: always()
+        run: |
+          python .github/scripts/annotate.py \
+            ${{ job.status == 'success' && 'notice' || 'error' }} \
+            "Test results" pytest.log ${{ job.status == 'success' && '12' || '160' }}
+
+  config:
+    name: Docker Compose, Prometheus and alert tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Check the Compose file
+        run: docker compose --env-file .env.example --profile '*' config --quiet
+      - name: Check Prometheus and test the alerts
+        run: |
+          set -o pipefail
+          set -a; . ./.env.example; set +a
+          promtool() {
+            docker run --rm -v "$PWD/monitoring/prometheus:/config:ro" -w /config               --entrypoint promtool "$PROMETHEUS_IMAGE" "$@"
+          }
+          { promtool check config prometheus.yml && promtool test rules alerts_test.yml; }             2>&1 | tee alerts.log
+      - name: Show the results
+        if: always()
+        run: |
+          python3 .github/scripts/annotate.py             ${{ job.status == 'success' && 'notice' || 'error' }} "Alert tests" alerts.log 60
+
+  synthea:
+    name: Synthea mapping coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: v4.0.0
+      SHA256: ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: "requirements/*.txt"
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install
+        run: pip install -r requirements/app.txt
+      - name: Create 1,000 synthetic patients
+        # Fixed seeds and a fixed date give the same patients every time.
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/synthea" && cd "$RUNNER_TEMP/synthea"
+          curl -sSfLo synthea.jar "https://github.com/synthetichealth/synthea/releases/download/${VERSION}/synthea-with-dependencies.jar"
+          echo "${SHA256}  synthea.jar" | sha256sum --check
+          java -jar synthea.jar -s 42 -cs 42 -r 20260101 -p 1000             --exporter.baseDirectory=./output --exporter.csv.export=true             --exporter.fhir.export=false > synthea.log 2>&1 || { tail -30 synthea.log; exit 1; }
+          wc -l output/csv/{patients,encounters,conditions,procedures}.csv
+      - name: Coverage report and claim checks
+        run: |
+          set -o pipefail
+          python -m scripts.check_synthea "$RUNNER_TEMP/synthea/output/csv" 2>&1 | tee synthea.log
+      - name: Show the results
+        if: always()
+        run: |
+          python .github/scripts/annotate.py             ${{ job.status == 'success' && 'notice' || 'error' }} "Synthea coverage" synthea.log 80
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VERSION: 8.30.1
+      SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0   # scan the whole history
+      - name: Scan with gitleaks
+        run: |
+          set -eu
+          file="gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${file}"
+          echo "${SHA256}  ${file}" | sha256sum --check
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$file" -C "$RUNNER_TEMP/gitleaks"
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --verbose .

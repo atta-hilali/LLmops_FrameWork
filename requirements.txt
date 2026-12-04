@@ -1,0 +1,5 @@
+# Full development environment: pip install -r requirements.txt (Python 3.11, Java 17).
+-r requirements/app.txt
+-r requirements/spark.txt
+-r requirements/dev.txt
+pyspark==4.1.4

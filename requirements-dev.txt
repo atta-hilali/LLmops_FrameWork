@@ -1,9 +1,0 @@
-# Development and test dependencies for Person B's Phase 0 work.
-# Pin exact versions once A and B agree on the shared lock strategy (see docs/phase0-B-todo.md).
-jsonschema[format-nongpl]>=4.23
-pyyaml>=6.0
-confluent-kafka>=2.6
-pytest>=8.3
-ruff>=0.8
-black>=24.10
-pre-commit>=4.0

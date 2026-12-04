@@ -1,0 +1,222 @@
+# Delta tables (cahier 3.2). The table "silver.claims" is stored at
+# <LAKE_ROOT>/silver/claims, or s3a://silver/claims when LAKE_ROOT is empty.
+# The Spark jobs create their tables from these columns, so this file is the
+# only definition. "owner" names who writes the table.
+version: "1.0"
+
+raw_columns: &raw_columns
+  kafka_key: STRING
+  value: BINARY            # exact bytes received, so a replay is faithful
+  topic: STRING
+  partition: INT
+  offset: BIGINT
+  kafka_timestamp: TIMESTAMP
+  ingest_time: TIMESTAMP
+
+tables:
+  bronze.claims_raw: {owner: "A (SS1)", key: [topic, partition, offset], columns: *raw_columns}
+  bronze.responses_raw: {owner: "A (SS1)", key: [topic, partition, offset], columns: *raw_columns}
+
+  silver.claims:
+    owner: A (SS1)
+    key: [claim_id]
+    columns:
+      claim_id: STRING
+      schema_version: STRING
+      event_time: TIMESTAMP
+      provider_id: STRING
+      payer_id: STRING
+      patient_id: STRING
+      patient_age: INT
+      plan_type: STRING
+      date_of_service: DATE
+      diagnosis_codes: ARRAY<STRING>
+      service_lines: ARRAY<STRUCT<line_id:STRING,procedure_code:STRING,units:INT,charge:DOUBLE>>
+      line_count: INT
+      total_charge: DOUBLE
+      prior_auth_ref: STRING
+      prior_auth_valid_from: DATE
+      prior_auth_valid_until: DATE
+      attachments: ARRAY<STRING>
+      clinical_note: STRING
+      claim_json: STRING       # original message: LLM evidence is checked against it
+      kafka_timestamp: TIMESTAMP
+      ingest_time: TIMESTAMP
+
+  silver.service_lines:
+    owner: A (SS1)
+    key: [claim_id, line_id]
+    columns:
+      claim_id: STRING
+      line_id: STRING
+      event_time: TIMESTAMP
+      provider_id: STRING
+      payer_id: STRING
+      date_of_service: DATE
+      procedure_code: STRING
+      units: INT
+      charge: DOUBLE
+      ingest_time: TIMESTAMP
+
+  silver.responses:
+    owner: A (SS1)
+    key: [response_id, line_id]
+    columns:
+      response_id: STRING
+      claim_id: STRING
+      event_time: TIMESTAMP
+      claim_status: STRING
+      line_id: STRING
+      line_status: STRING
+      paid: DOUBLE
+      group_code: STRING
+      carc: STRING
+      rarc: STRING
+      message: STRING
+      kafka_timestamp: TIMESTAMP
+      ingest_time: TIMESTAMP
+
+  silver.predictions:
+    owner: A (SS3)
+    key: [prediction_id]
+    columns:
+      prediction_id: STRING
+      claim_id: STRING
+      event_time: TIMESTAMP    # event time of the claim, so a replay gives the same value
+      payer_id: STRING
+      provider_id: STRING
+      risk_score: DOUBLE
+      risk_level: STRING
+      issues: ARRAY<STRUCT<line_ids:ARRAY<STRING>,category:STRING,reason:STRING,evidence:ARRAY<STRING>,suggested_fix:STRING>>
+      evidence_status: STRING
+      abstained: BOOLEAN
+      abstain_reason: STRING
+      explained_by: STRING
+      rules_score: DOUBLE      # B0 rules baseline, computed for every claim
+      rules_flags: ARRAY<STRING>
+      served_by: STRING        # bootstrap, champion or challenger
+      risk_model_version: STRING
+      llm_version: STRING
+      prompt_version: STRING
+      features_version: STRING
+      taxonomy_version: STRING
+      risk_latency_ms: INT
+      llm_latency_ms: INT
+      llm_tokens: INT
+      kafka_timestamp: TIMESTAMP
+      scored_at: TIMESTAMP
+      query_id: STRING
+      batch_id: BIGINT
+
+  silver.predictions_shadow:
+    owner: A (SS3)
+    key: [claim_id, challenger_version]
+    columns:
+      claim_id: STRING
+      prediction_id: STRING
+      event_time: TIMESTAMP
+      payer_id: STRING
+      served_by: STRING
+      champion_version: STRING
+      champion_score: DOUBLE
+      challenger_version: STRING
+      challenger_score: DOUBLE
+      challenger_stage: STRING
+      features_version: STRING
+      scored_at: TIMESTAMP
+      query_id: STRING
+      batch_id: BIGINT
+
+  silver.feedback:
+    owner: A (SS5)
+    key: [feedback_id]
+    columns:
+      feedback_id: STRING
+      prediction_id: STRING
+      claim_id: STRING
+      event_time: TIMESTAMP
+      reviewer_id: STRING
+      decision: STRING
+      corrected_category: STRING
+      corrected_reason: STRING
+      comment: STRING
+      kafka_timestamp: TIMESTAMP
+      ingest_time: TIMESTAMP
+
+  gold.features_current:
+    owner: B (SS2)
+    key: [feature_name, entity_key]
+    columns:
+      feature_name: STRING
+      entity_key: STRING
+      value: DOUBLE
+      window_start: TIMESTAMP
+      window_end: TIMESTAMP
+      features_version: STRING
+      updated_at: TIMESTAMP
+
+  # Two writers: SS4 (B) owns the prediction and outcome columns, SS5 (A) owns the
+  # feedback_* columns. Both MERGE on prediction_id, update only their own columns
+  # and insert the row if it is missing (feedback often arrives before the payer
+  # answers). Both must run in one Spark application: see docs/decisions.md.
+  gold.labeled_predictions:
+    owner: B (SS4) and A (SS5)
+    key: [prediction_id]
+    change_data_feed: true     # rows are updated, so SS6 must read the change feed
+    columns:
+      prediction_id: STRING
+      claim_id: STRING
+      payer_id: STRING
+      provider_id: STRING
+      prediction_event_time: TIMESTAMP
+      risk_score: DOUBLE
+      risk_level: STRING
+      predicted_category: STRING
+      abstained: BOOLEAN
+      served_by: STRING
+      risk_model_version: STRING
+      llm_version: STRING
+      prompt_version: STRING
+      features_version: STRING
+      outcome: STRING          # denied, paid or no_response (null until known)
+      outcome_category: STRING
+      outcome_carc: STRING
+      response_event_time: TIMESTAMP
+      labeled_at: TIMESTAMP
+      feedback_id: STRING
+      feedback_event_time: TIMESTAMP
+      feedback_reviewer_id: STRING
+      feedback_decision: STRING
+      feedback_category: STRING
+      feedback_reason: STRING
+      feedback_comment: STRING
+
+  gold.metrics_windowed:
+    owner: B (SS6)
+    key: [window_start, payer_id, risk_model_version]
+    columns:
+      window_start: TIMESTAMP
+      window_end: TIMESTAMP
+      payer_id: STRING         # a payer, or ALL
+      risk_model_version: STRING
+      labeled_count: BIGINT
+      precision: DOUBLE
+      recall: DOUBLE
+      f1: DOUBLE
+      false_alarm_rate: DOUBLE
+      abstention_rate: DOUBLE
+      llm_share: DOUBLE
+      p95_latency_ms: DOUBLE
+
+  # Evaluation only. Kept in its own bucket, which the streaming jobs' storage
+  # account cannot read (infra/minio/init.py). Append-only: the generator writes
+  # record_type = injected_errors, the payer simulator (B) record_type = payer_outcome.
+  truth.claim_labels:
+    owner: Simulators (A and B)
+    key: [record_type, claim_id]
+    columns:
+      record_type: STRING
+      claim_id: STRING
+      event_time: TIMESTAMP
+      payload_json: STRING
+      recorded_at: TIMESTAMP

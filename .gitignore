@@ -1,7 +1,31 @@
-.venv/
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
+venv/
 .pytest_cache/
 .ruff_cache/
-.env
+*.egg-info/
+
+# Build output and local data
+dist/
+data/
+spark-warehouse/
+metastore_db/
+derby.log
+mlruns/
+*.jar
+*.log
+# Output of demos/stream_payer_responses (Person B)
 _run/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

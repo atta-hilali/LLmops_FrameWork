@@ -3,7 +3,7 @@
 Two streaming queries run side by side:
 
 1. ingest: reads new message files from ``inbox/``, validates each one against
-   ``contracts/payer_response.schema.json``, appends valid ones to ``bronze/`` (raw payload +
+   ``contracts/schemas/response.schema.json``, appends valid ones to ``bronze/`` (raw payload +
    source file + ingest time) and invalid ones to ``dlq/`` with the validation error.
    Nothing is dropped silently.
 2. stats: reads ``bronze/`` as a stream, explodes the service lines, and prints a running

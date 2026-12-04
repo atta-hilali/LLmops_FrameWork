@@ -49,7 +49,8 @@ def make_response(i: int, rng: random.Random) -> dict[str, Any]:
             line |= {"carc": carc, "message": msg} | ({"rarc": rarc} if rarc else {})
             lines.append(line)
     statuses = {ln["status"] for ln in lines}
-    claim_status = statuses.pop() if len(statuses) == 1 else "PARTIAL"
+    # Shared contract: claim_status is PAID, DENIED or PARTIAL (a REDUCED line makes it PARTIAL).
+    claim_status = statuses.pop() if statuses in ({"PAID"}, {"DENIED"}) else "PARTIAL"
     event_time = SIM_START + timedelta(hours=6 * i)
     return {
         "schema_version": "1.0",

@@ -7,7 +7,7 @@ producer.py ──files──> inbox/ ──Spark stream──> contract check �
                                                                └─invalid─> dlq/  (payload + error; never dropped)
 ```
 
-- Every message is checked against the real contract, `contracts/payer_response.schema.json`.
+- Every message is checked against the real contract, `contracts/schemas/response.schema.json`.
 - Malformed messages go to `dlq/` with the reason (missing field, bad enum, broken JSON).
 - A second streaming query reads bronze and keeps running totals per line status and
   group-code + CARC (`CO-197`, `CO-45`, ...).
@@ -48,7 +48,7 @@ already-read files are skipped, and only new files are processed.
 | Key | Meaning | Default |
 | --- | --- | --- |
 | `workdir` | where `inbox/`, `bronze/`, `dlq/`, `checkpoints/` live | `demos/stream_payer_responses/_run` |
-| `contract` | JSON Schema used for validation | `contracts/payer_response.schema.json` |
+| `contract` | JSON Schema used for validation | `contracts/schemas/response.schema.json` |
 | `seed` | producer random seed (reproducible runs) | 42 |
 | `messages`, `interval_seconds` | how many messages, and the pause between them | 40, 1.0 |
 | `malformed_rate` | share of messages broken on purpose | 0.15 |

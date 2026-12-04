@@ -3,7 +3,7 @@
 # e.g. DEMO_WORKDIR=/tmp/demo or DEMO_MALFORMED_RATE=0.2.
 
 workdir: demos/stream_payer_responses/_run   # inbox/, bronze/, dlq/, checkpoints/ go here
-contract: contracts/payer_response.schema.json
+contract: contracts/schemas/response.schema.json   # shared contract from atta
 
 # producer
 seed: 42

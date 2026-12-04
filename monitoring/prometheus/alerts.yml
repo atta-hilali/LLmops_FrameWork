@@ -1,0 +1,67 @@
+# Alerts for the streaming jobs (cahier 5.6) and the LLM service.
+# alerts_test.yml tests them: promtool test rules alerts_test.yml
+#
+# The Pushgateway keeps the last values of a stopped job forever. The streaming
+# alerts ignore values older than 2 minutes, and StreamingJobSilent reports them.
+# A query only sends values when it processes data, so a job without new data
+# also becomes silent.
+groups:
+  - name: streaming
+    rules:
+      - alert: StreamingFallingBehind
+        expr: >
+          shield_stream_batches_behind >= 3
+          and on (job, query) (time() - push_time_seconds < 120)
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.query }} is falling behind"
+          description: "It fell behind in {{ $value }} micro-batches in a row."
+
+      - alert: StreamingBatchTooSlow
+        expr: >
+          (shield_stream_batch_duration_seconds > 3 * shield_stream_trigger_interval_seconds)
+          and on (job, query) (time() - push_time_seconds < 120)
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.query }} has a slow micro-batch"
+          description: "It took {{ $value | humanizeDuration }}, over 3 times the trigger interval."
+
+      - alert: StreamingStateTooLarge
+        # 80% of the 1 GB allowed for each job (cahier 5.5).
+        expr: >
+          (sum by (job) (shield_stream_state_memory_bytes) > 0.8 * 1073741824)
+          and on (job) (time() - max by (job) (push_time_seconds) < 120)
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.job }} uses too much memory for its state"
+          description: "Its state uses {{ $value | humanize1024 }}B of the 1 GB allowed."
+
+      - alert: StreamingLateRows
+        # increase() starts again at 0 when a restart resets the total.
+        expr: increase(shield_stream_late_rows[5m]) > 0
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.query }} dropped late rows"
+          description: "About {{ $value | humanize }} rows arrived after the watermark in 5 minutes."
+
+      - alert: StreamingJobSilent
+        expr: time() - push_time_seconds{query!=""} > 120
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.query }} is silent"
+          description: "Last update: {{ $value | humanizeDuration }} ago. The job stopped, or it has no new data."
+
+  - name: llm
+    rules:
+      - alert: LlmMostlyAbstains
+        # Ignore quiet periods, when a few claims can change the share a lot.
+        expr: >
+          (sum(rate(shield_llm_requests_total{outcome="abstained"}[5m]))
+          / sum(rate(shield_llm_requests_total[5m])) > 0.5)
+          and (sum(increase(shield_llm_requests_total[5m])) >= 20)
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "The LLM abstains on most claims"
+          description: "It abstained on {{ $value | humanizePercentage }} of claims in 5 minutes."

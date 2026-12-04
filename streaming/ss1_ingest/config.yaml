@@ -1,0 +1,14 @@
+kafka_bootstrap_servers: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+checkpoint_root: ${CHECKPOINT_ROOT:-/checkpoints}
+trigger_seconds: 5          # cahier 5.5; the alerts use this value
+# Every claim waits for this query before it can be scored, so it runs more often.
+claims_silver_trigger_seconds: ${SS1_CLAIMS_TRIGGER_S:-1}
+max_offsets_per_trigger: ${SS1_MAX_OFFSETS:-2000}
+watermark: 1 day            # simulated time
+
+claims:
+  topic: claims.submitted
+  bronze: bronze.claims_raw
+responses:
+  topic: payer.responses
+  bronze: bronze.responses_raw

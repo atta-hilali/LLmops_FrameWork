@@ -1,0 +1,25 @@
+# Denial categories (cahier 3.5). Any change needs a new version.
+# The same list appears in the prediction and feedback JSON schemas;
+# tests/unit/test_contracts.py fails if they ever differ.
+version: "1.0"
+categories:
+  documentation: A required document is missing or incomplete
+  coding: A procedure and a diagnosis do not go together
+  eligibility_coverage: The patient or the service is not covered, or the patient is not identified
+  prior_authorization: The authorization is missing, or not valid on the date of service
+  duplicate: The same service was already billed
+  timely_filing: The claim was sent after the filing deadline
+  pricing_contract: The charge is above the agreed fee
+  administrative: Another problem with the form of the claim
+  unknown: The reason cannot be determined
+
+# The category of each error the claim generator can inject.
+injected_errors:
+  missing_auth: prior_authorization
+  expired_auth: prior_authorization
+  code_mismatch: coding
+  missing_attachment: documentation
+  late_filing: timely_filing
+  overcharge: pricing_contract
+  wrong_patient_id: eligibility_coverage
+  duplicate: duplicate

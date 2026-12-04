@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "denial-shield/claim/1.0",
+  "title": "Claim message (topic claims.submitted)",
+  "type": "object",
+  "required": [
+    "schema_version", "claim_id", "event_time", "provider_id", "payer_id",
+    "patient", "date_of_service", "diagnosis_codes", "service_lines"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "claim_id": {"type": "string", "minLength": 1},
+    "event_time": {"$ref": "#/$defs/utc_timestamp"},
+    "provider_id": {"type": "string", "minLength": 1},
+    "payer_id": {"type": "string", "minLength": 1},
+    "patient": {
+      "type": "object",
+      "required": ["patient_id", "age", "plan_type"],
+      "properties": {
+        "patient_id": {"type": "string", "minLength": 1},
+        "age": {"type": "integer", "minimum": 0, "maximum": 120},
+        "plan_type": {"type": "string", "minLength": 1}
+      }
+    },
+    "date_of_service": {"$ref": "#/$defs/date"},
+    "diagnosis_codes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 1}
+    },
+    "service_lines": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["line_id", "procedure_code", "units", "charge"],
+        "properties": {
+          "line_id": {"type": "string", "minLength": 1},
+          "procedure_code": {"type": "string", "minLength": 1},
+          "units": {"type": "integer", "minimum": 1},
+          "charge": {"type": "number", "minimum": 0}
+        }
+      }
+    },
+    "prior_auth": {
+      "type": ["object", "null"],
+      "required": ["ref", "valid_from", "valid_until"],
+      "properties": {
+        "ref": {"type": "string", "minLength": 1},
+        "valid_from": {"$ref": "#/$defs/date"},
+        "valid_until": {"$ref": "#/$defs/date"}
+      }
+    },
+    "attachments": {
+      "type": ["array", "null"],
+      "items": {"type": "string", "minLength": 1}
+    },
+    "clinical_note": {"type": ["string", "null"]}
+  },
+  "$defs": {
+    "utc_timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z$"
+    },
+    "date": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"}
+  }
+}

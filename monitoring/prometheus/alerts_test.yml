@@ -1,0 +1,129 @@
+# Tests for alerts.yml. Run: promtool test rules alerts_test.yml
+# "1x8" means the value 1, then 8 more times. push_time_seconds "0+15x40" is a
+# job that sends its values every 15 seconds.
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - name: Falling behind needs 3 micro-batches in a row
+    interval: 15s
+    input_series:
+      - series: shield_stream_batches_behind{job="ss1", query="slow"}
+        values: 1 2 3 4
+      - series: shield_stream_batches_behind{job="ss1", query="fine"}
+        values: 1 2 0 1
+      - series: push_time_seconds{job="ss1", query="slow"}
+        values: 0+15x3
+      - series: push_time_seconds{job="ss1", query="fine"}
+        values: 0+15x3
+    alert_rule_test:
+      - eval_time: 15s
+        alertname: StreamingFallingBehind
+        exp_alerts: []
+      - eval_time: 30s
+        alertname: StreamingFallingBehind
+        exp_alerts:
+          - exp_labels: {severity: warning, job: ss1, query: slow}
+            exp_annotations:
+              summary: slow is falling behind
+              description: It fell behind in 3 micro-batches in a row.
+
+  - name: A micro-batch is slow above 3 times the trigger interval
+    interval: 15s
+    input_series:
+      - series: shield_stream_batch_duration_seconds{job="ss3", query="scoring"}
+        values: 15 16
+      - series: shield_stream_trigger_interval_seconds{job="ss3", query="scoring"}
+        values: 5 5
+      - series: push_time_seconds{job="ss3", query="scoring"}
+        values: 0 15
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: StreamingBatchTooSlow
+        exp_alerts: []
+      - eval_time: 15s
+        alertname: StreamingBatchTooSlow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: ss3, query: scoring}
+            exp_annotations:
+              summary: scoring has a slow micro-batch
+              description: It took 16s, over 3 times the trigger interval.
+
+  - name: The state limit counts all the queries of a job
+    interval: 15s
+    input_series:
+      - series: shield_stream_state_memory_bytes{job="ss1", query="claims"}
+        values: 429496729 536870912
+      - series: shield_stream_state_memory_bytes{job="ss1", query="responses"}
+        values: 429496729 429496729
+      - series: push_time_seconds{job="ss1", query="claims"}
+        values: 0 15
+    alert_rule_test:
+      - eval_time: 0s
+        alertname: StreamingStateTooLarge
+        exp_alerts: []
+      - eval_time: 15s
+        alertname: StreamingStateTooLarge
+        exp_alerts:
+          - exp_labels: {severity: critical, job: ss1}
+            exp_annotations:
+              summary: ss1 uses too much memory for its state
+              description: Its state uses 921.6MiB of the 1 GB allowed.
+
+  - name: Late rows are reported, but a restart is not
+    interval: 1m
+    input_series:
+      - series: shield_stream_late_rows{job="ss1", query="late"}
+        values: 0 0 10 10 10
+      - series: shield_stream_late_rows{job="ss1", query="restarted"}
+        values: 10 10 0 0 0
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="StreamingLateRows", query="late"})
+        eval_time: 4m
+        exp_samples:
+          - value: 1
+      - expr: count(ALERTS{alertname="StreamingLateRows", query="restarted"})
+        eval_time: 4m
+        exp_samples: []
+
+  - name: A stopped job is silent and its old values raise no other alert
+    interval: 15s
+    input_series:
+      - series: shield_stream_batches_behind{job="ss1", query="stopped"}
+        values: 9x40
+      - series: push_time_seconds{job="ss1", query="stopped"}
+        values: 0x40
+      - series: push_time_seconds{job="ss1", query="running"}
+        values: 0+15x40
+      # The drift monitor has no query label and runs less often.
+      - series: push_time_seconds{job="drift"}
+        values: 0x40
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: StreamingFallingBehind
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: StreamingJobSilent
+        exp_alerts:
+          - exp_labels: {severity: warning, job: ss1, query: stopped}
+            exp_annotations:
+              summary: stopped is silent
+              description: "Last update: 5m 0s ago. The job stopped, or it has no new data."
+
+  - name: The LLM abstains on most of at least 20 claims
+    interval: 1m
+    input_series:
+      - series: shield_llm_requests_total{outcome="abstained", reason="timeout"}
+        values: 0+9x10
+      - series: shield_llm_requests_total{outcome="explained", reason="none"}
+        values: 0+1x10
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LlmMostlyAbstains
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: The LLM abstains on most claims
+              description: It abstained on 90% of claims in 5 minutes.

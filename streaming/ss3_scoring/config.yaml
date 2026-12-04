@@ -1,0 +1,23 @@
+kafka_bootstrap_servers: ${KAFKA_BOOTSTRAP_SERVERS:-kafka:9092}
+checkpoint_root: ${CHECKPOINT_ROOT:-/checkpoints}
+trigger_seconds: 5          # cahier 5.5; the alerts use this value
+# Every claim waits for this query too, so it runs more often.
+scoring_trigger_seconds: ${SS3_TRIGGER_S:-1}
+# About 2,000 claims: 2,000 claims use about 450 KB. Delta can go over this by one
+# file. The limit is not a number of files. With one file per batch, SS3 could never
+# catch up, because SS1 writes new files as fast as SS3 reads them.
+max_bytes_per_trigger: 512k
+predictions_topic: predictions
+
+model_name: shield-risk
+canary_percent: 20          # share of claims given to @challenger in the canary stage
+cascade_threshold: 0.5      # only claims at or above this risk go to the LLM
+
+llm:
+  url: ${LLM_SERVICE_URL:-http://llm-service:8000}
+  max_parallel: 8
+  timeout_seconds: ${LLM_CLIENT_TIMEOUT_S:-20}
+  # Longest time one batch may spend on the LLM. The riskiest claims go first, and
+  # claims left when the time is up get an abstention. Without this limit, a slow
+  # model could block a batch for over an hour (2,000 calls of 20 s, 8 at a time).
+  batch_budget_seconds: ${LLM_BATCH_BUDGET_S:-60}

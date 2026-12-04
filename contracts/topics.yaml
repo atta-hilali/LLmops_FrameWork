@@ -1,0 +1,19 @@
+# Kafka topics (cahier 3.1). infra/kafka/create_topics.py creates them from this file.
+# retention_days: null means a compacted topic.
+version: "1.0"
+topics:
+  claims.submitted: {key: claim_id, partitions: 6, retention_days: 7, schema: claim}
+  payer.responses: {key: claim_id, partitions: 6, retention_days: 7, schema: response}
+  predictions: {key: claim_id, partitions: 6, retention_days: 7, schema: prediction}
+  review.feedback: {key: claim_id, partitions: 3, retention_days: 30, schema: feedback}
+  alerts: {key: alert_type, partitions: 1, retention_days: 30, schema: alert}
+  model.events: {key: model_name, partitions: 1, retention_days: null, schema: model_event}
+
+# Every topic read by a Spark job has a dead-letter topic. Bad messages are
+# kept for 30 days so there is time to look into them.
+dead_letter:
+  suffix: .dlq
+  partitions: 1
+  retention_days: 30
+  schema: dlq
+  sources: [claims.submitted, payer.responses, review.feedback]

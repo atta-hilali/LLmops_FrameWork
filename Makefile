@@ -13,10 +13,12 @@ JOBS := $(COMPOSE) --profile jobs
 RATE ?=
 DURATION ?=
 ARGS ?=
+S ?=
 
 .DEFAULT_GOAL := help
 .PHONY: help env up down reset ps logs package generate ss1 ss3 ss5 drift demo \
-        lint test test-llm load-test failure-test real-llm-test e2e dashboards coverage
+        lint test test-llm load-test failure-test real-llm-test e2e dashboards coverage \
+        payer payer-status scenario
 
 help:  ## Show the commands
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -59,6 +61,16 @@ ss5: env  ## Start SS5 (feedback). Once SS4 exists, they must share one applicat
 
 drift: env  ## Start the drift monitor
 	$(JOBS) up -d drift-monitor
+
+payer: env  ## Start the payer simulator (Person B)
+	$(JOBS) up -d payer-simulator
+
+payer-status: env  ## Claims in, answers out, and answers still waiting
+	$(JOBS) run --rm --no-deps payer-simulator status
+
+scenario: env  ## Switch a payer scenario on, for example: make scenario S=S1
+	@test -n "$(S)" || { echo "Name a scenario: make scenario S=S1"; exit 1; }
+	$(JOBS) run --rm --no-deps payer-simulator scenario $(S)
 
 demo: up ss1 ss3 ss5 drift  ## Start everything, then send claims for 10 minutes
 	$(COMPOSE) run --rm generator --duration 600 --malformed-rate 0.01

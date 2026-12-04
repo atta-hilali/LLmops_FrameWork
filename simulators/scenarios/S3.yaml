@@ -1,0 +1,13 @@
+# S3 Volume spike (cahier 4.4): one provider triples its claim volume.
+# Expected: input drift alert only, no retrain.
+#
+# Claim volume lives in Person A's claim generator (docs/person-a.md, "Payer
+# simulator", point 5), so this scenario changes no payer rule. The block below is
+# what goes into simulators/claim_generator/config.yaml -> volume_spikes.
+# How `make scenario S=S3` applies it to the generator is still to agree with A.
+id: S3
+description: PRV-03 sends 3 times more claims on days 10 to 12
+changes: []
+generator:
+  volume_spikes:
+    - {provider_id: PRV-03, factor: 3, from_day: 10, to_day: 12}

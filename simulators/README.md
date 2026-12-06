@@ -28,6 +28,7 @@ make generate ARGS="--burst --duration 300"
 | `--burst` | 100 claims per second |
 | `--malformed-rate 0.05` | Also send unreadable messages, to test the dead letters |
 | `--synthea-dir FOLDER` | Build claims from Synthea data |
+| `--scenario S3` | Apply the `generator` part of a scenario file, here a volume spike. Payer rules are switched on separately: `make scenario S=S1` |
 | `--seed`, `--run-id` and `--virtual-time` together | Send exactly the same messages again |
 
 If the generator stops before all the truth is in Delta, this adds what is

@@ -4,6 +4,7 @@ Examples:
     python -m simulators.claim_generator --duration 600
     python -m simulators.claim_generator --burst --duration 300
     python -m simulators.claim_generator --dry-run --count 3
+    python -m simulators.claim_generator --scenario S3    # volume spike
 """
 
 from __future__ import annotations
@@ -20,7 +21,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from simulators.claim_generator.generator import ClaimGenerator, GeneratorSettings
+from simulators.claim_generator.generator import (
+    ClaimGenerator,
+    GeneratorSettings,
+    scenario_settings,
+)
 from simulators.claim_generator.producer import ClaimProducer, encode, malformed_message
 from simulators.claim_generator.truth_store import TruthStore, storage_options
 from simulators.claim_generator.visits import RandomVisits
@@ -141,6 +146,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--error-rate", type=float)
     parser.add_argument("--malformed-rate", type=float)
     parser.add_argument("--synthea-dir", help="Synthea CSV folder (default: random visits)")
+    parser.add_argument(
+        "--scenario", help="apply a scenario's generator settings: an ID such as S3, or a file"
+    )
     parser.add_argument("--virtual-time", action="store_true", help="repeatable event times")
     parser.add_argument("--dry-run", action="store_true", help="print claims, store nothing")
     parser.add_argument(
@@ -172,9 +180,13 @@ def main(argv: list[str] | None = None) -> None:
     """Run the generator."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     args = parse_args(argv)
+    # Command-line options win over the scenario, which wins over config.yaml.
+    scenario = scenario_settings(args.scenario) if args.scenario else {}
     settings = GeneratorSettings.load(
-        seed=args.seed, error_rate=args.error_rate, malformed_rate=args.malformed_rate
+        **scenario, seed=args.seed, error_rate=args.error_rate, malformed_rate=args.malformed_rate
     )
+    if scenario:
+        log.info("scenario %s: %s", args.scenario, scenario)
     rate = args.rate or (
         settings.burst_rate_per_second if args.burst else settings.rate_per_second
     )

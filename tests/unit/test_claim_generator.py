@@ -12,7 +12,11 @@ import contracts
 from simulators.claim_generator.__main__ import parse_args, run
 from simulators.claim_generator.codes import DIAGNOSES, MRI_CODES, PROCEDURES, checkup_code
 from simulators.claim_generator.errors import ERROR_TYPES, find_errors
-from simulators.claim_generator.generator import ClaimGenerator, GeneratorSettings
+from simulators.claim_generator.generator import (
+    ClaimGenerator,
+    GeneratorSettings,
+    scenario_settings,
+)
 from simulators.claim_generator.notes import add_typo
 from simulators.claim_generator.producer import (
     PRODUCER_CONFIG,
@@ -318,6 +322,39 @@ def test_every_malformed_message_breaks_the_contract():
         assert errors
         kinds.add(errors[0])
     assert len(kinds) == 5
+
+
+S3 = """id: S3
+description: PRV-03 sends 3 times more claims on days 10 to 12
+changes: []
+generator:
+  volume_spikes:
+    - {provider_id: PRV-03, factor: 3, from_day: 10, to_day: 12}
+"""
+
+
+def test_scenario_s3_reaches_the_generator(tmp_path):
+    (tmp_path / "S3.yaml").write_text(S3, encoding="utf-8")
+    changes = scenario_settings("S3", tmp_path)
+    settings = GeneratorSettings.load(**changes)
+    assert [spike.provider_id for spike in settings.volume_spikes] == ["PRV-03"]
+    rng = random.Random(1)
+    generator = ClaimGenerator(settings, RandomVisits(rng, 1000).next, rng, "s3")
+    assert generator.rate_factor(9) == 1.0
+    assert generator.rate_factor(11) > 1.0
+    # A path works too.
+    assert scenario_settings(str(tmp_path / "S3.yaml")) == changes
+
+
+def test_scenarios_without_generator_settings_are_refused(tmp_path):
+    (tmp_path / "S1.yaml").write_text("id: S1\nchanges: [{payer: PAYER-B}]\n")
+    with pytest.raises(ValueError, match="make scenario"):
+        scenario_settings("S1", tmp_path)
+    (tmp_path / "S9.yaml").write_text("id: S9\ngenerator: {speed: 3}\n")
+    with pytest.raises(ValueError, match="speed"):
+        scenario_settings("S9", tmp_path)
+    with pytest.raises(ValueError, match="no scenario file"):
+        scenario_settings("S0", tmp_path)
 
 
 def test_rate_and_burst_cannot_be_combined():

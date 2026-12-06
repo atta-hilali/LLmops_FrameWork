@@ -18,6 +18,7 @@ make e2e
 make failure-test         # deletes all the data in the stack
 make load-test
 make real-llm-test        # needs LLM_BACKEND=ollama
+make payer-test           # needs the payer simulator (Person B)
 ```
 
 GitHub Actions runs all of them:

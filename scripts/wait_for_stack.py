@@ -16,7 +16,9 @@ import time
 from typing import Any
 
 SETUP_STEPS = frozenset({"kafka-init", "minio-init", "lake-init", "ollama-pull"})
-NO_HEALTH_CHECK = frozenset({"ss1", "ss2", "ss3", "ss4", "ss5", "ss6", "drift-monitor"})
+NO_HEALTH_CHECK = frozenset(
+    {"ss1", "ss2", "ss3", "ss4", "ss5", "ss6", "drift-monitor", "payer-simulator"}
+)
 
 
 def parse(output: str) -> list[dict[str, Any]]:

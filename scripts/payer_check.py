@@ -31,10 +31,24 @@ def kafka_answers() -> dict[str, Any]:
     }
 
 
+def lake_settings(env: dict[str, str]) -> dict[str, str]:
+    """Return the MinIO settings of the lake.
+
+    The generator's container only has the truth's endpoint. It is the same
+    MinIO, so it is used for the lake too. Without an endpoint, ``deltalake``
+    would look for AWS credentials and fail with an unclear error.
+    """
+    endpoint = env.get("LAKE_S3_ENDPOINT") or env.get("TRUTH_S3_ENDPOINT", "")
+    options = lake_options({**env, "LAKE_S3_ENDPOINT": endpoint})
+    if options is None:
+        raise SystemExit("payer_check: set LAKE_S3_ENDPOINT or TRUTH_S3_ENDPOINT")
+    return options
+
+
 def main() -> None:
     """Print the result as JSON."""
     env = dict(os.environ)
-    lake = lake_options(env)
+    lake = lake_settings(env)
     claims = read_table("silver.claims", ["claim_id", "line_count"], lake)
     lines = read_table(
         "silver.responses", ["response_id", "claim_id", "claim_status", "line_id"], lake

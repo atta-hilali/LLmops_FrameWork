@@ -24,3 +24,7 @@ optional fields are accepted.
 
 **Test:** `pytest tests/unit/test_contracts.py`. It includes the examples from
 the cahier, copied without changes.
+
+`pytest -m contract` runs the agreed `payer.responses` cases (Person B), in
+`tests/contract/test_response_contract.py`: what the shared response schema must
+accept or refuse.

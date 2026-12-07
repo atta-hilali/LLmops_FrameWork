@@ -1,0 +1,103 @@
+# Reason codes per rule type (Phase 1, task 4). The payer simulator reads this file.
+#
+# One entry per rule type of cahier 4.3, plus patient_eligibility (docs/person-a.md:
+# "Deny when visits.is_valid_patient_id is false"): the codes the payer simulator puts on a line
+# when that rule decides it, the line outcome, the taxonomy category (spec 3.5) used
+# for ground truth, and at least 3 message wordings (picked at random, seeded).
+#
+# group_code: X12 claim adjustment group (CO = contractual obligation, PR = patient
+#             responsibility, OA = other adjustment, PI = payer initiated, CR = correction).
+# carc:       Claim Adjustment Reason Code (X12 external code list).
+# rarc:       Remittance Advice Remark Code, optional (null = none sent).
+# Wordings are written for this project; they are not quotations from any payer.
+
+schema_version: "1.0"
+
+rule_types:
+  authorization_required:
+    outcome: DENIED
+    category: prior_authorization
+    group_code: CO
+    carc: "197"   # Precertification/authorization/notification absent
+    rarc: "N54"   # Claim information inconsistent with pre-certified/authorized services (as in spec 3.4 example)
+    messages:
+      - "Precertification/authorization absent."
+      - "No valid prior authorization on file for the date of service."
+      - "Service requires advance approval; none was found for this procedure."
+
+  coding_consistency:
+    outcome: DENIED
+    category: coding
+    group_code: CO
+    carc: "11"    # The diagnosis is inconsistent with the procedure
+    rarc: "M76"   # Missing/incomplete/invalid diagnosis or condition
+    messages:
+      - "Procedure inconsistent with diagnosis."
+      - "The billed diagnosis does not support this procedure."
+      - "Diagnosis and procedure codes do not match payer coding policy."
+
+  attachment_required:
+    outcome: DENIED
+    category: documentation
+    group_code: CO
+    carc: "252"   # An attachment/other documentation is required to adjudicate
+    rarc: "N706"  # Missing documentation
+    messages:
+      - "Supporting documentation missing."
+      - "Medical records are required to process this service."
+      - "Claim cannot be adjudicated without the required attachment."
+
+  filing_deadline:
+    outcome: DENIED
+    category: timely_filing
+    group_code: CO
+    carc: "29"    # The time limit for filing has expired
+    rarc: null
+    messages:
+      - "Time limit for filing has expired."
+      - "Claim received after the filing deadline."
+      - "Submission is outside the payer's timely filing window."
+
+  fee_schedule_cap:
+    outcome: REDUCED   # paid = cap, not 0
+    category: pricing_contract
+    group_code: CO
+    carc: "45"    # Charge exceeds fee schedule/maximum allowable
+    rarc: null
+    messages:
+      - "Charge exceeds fee schedule."
+      - "Payment reduced to the contracted maximum allowable."
+      - "Billed amount is above the agreed rate for this service."
+
+  duplicate_detection:
+    outcome: DENIED
+    category: duplicate
+    group_code: CO
+    carc: "18"    # Exact duplicate claim/service
+    rarc: null
+    messages:
+      - "Duplicate claim or service."
+      - "This service was already billed for the same patient and date."
+      - "Exact duplicate of a previously processed line."
+
+  patient_eligibility:
+    outcome: DENIED
+    category: eligibility_coverage
+    group_code: CO
+    carc: "31"    # Patient cannot be identified as our insured
+    rarc: "MA61"  # Missing/incomplete/invalid social security number or health insurance claim number
+    messages:
+      - "Patient cannot be identified as our insured."
+      - "The member ID on the claim does not match our records."
+      - "Unable to verify the patient's identity with the ID submitted."
+
+  coverage_by_plan_type:
+    outcome: DENIED
+    category: eligibility_coverage
+    group_code: PR   # patient responsibility: service not in the patient's plan
+    carc: "204"   # Service not covered under the patient's current benefit plan
+    rarc: "N130"  # Consult plan benefit documents for restrictions
+    messages:
+      - "Service not covered under the patient's plan."
+      - "This plan type does not include the billed service."
+      - "Benefit exclusion: service is outside the member's coverage."

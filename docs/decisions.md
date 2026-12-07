@@ -100,3 +100,29 @@ cahier des charges.
 | 2026-11-30 | Weekly retraining (cahier 8.3) is not part of the drift monitor. | Person A's tasks only include quality, label and data-volume triggers. It can be a schedule in Person B's Prefect flow. |
 | 2026-11-30 | The gates refuse reports made on different test sets, reports without injection tests, and NaN values. The first release needs `--first-release`. | Missing or incomparable data must never count as a pass. |
 | 2026-11-30 | Registering a challenger runs the gates again and ignores any saved decision. | A saved decision could be out of date or changed by hand. |
+
+## Agreed between Person A and Person B
+
+Person B chose on 2026-12-04 to align with Person A's work (branch `atta`, PR #2) for
+every point below. Changing one of them needs the agreement of both people.
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-04 | **1. `payer.responses` contract:** `contracts/schemas/response.schema.json`, as merged from `atta`. `claim_status` is `PAID`, `DENIED` or `PARTIAL`. `event_time` is UTC with `Z`. New optional fields are accepted. A `DENIED` line needs a `group_code` and a `carc`. `response_id` must not be empty. There is no list of allowed `group_code` values, and `paid = 0` on `DENIED` lines is not checked. SS1 validates against this file. B's own schema was removed. | One shared file. The 8 agreed cases are in `tests/contract/test_response_contract.py` (`pytest -m contract`). |
+| 2026-12-04 | **2. Dead-letter topics:** as in `contracts/topics.yaml`: one `.dlq` for each topic that a Spark job reads (`claims.submitted`, `payer.responses`, `review.feedback`), 1 partition, 30 days. `infra/kafka/create_topics.py` creates them. B's topic script was removed. | A single definition, used by `kafka-init`. |
+| 2026-12-04 | **3. Owners:** contracts, topics (`kafka-init`), tables (`lake-init`, from `contracts/tables.yaml`) and the Postgres setup (`infra/postgres/init.sql`) are in Person A's files. The `owner` field of each table in `contracts/tables.yaml` says which job writes it. A change to a contract needs both people. | As merged from `atta`. |
+| 2026-12-04 | **4. Main specification:** as on `atta`. The code and docs follow the Denial Shield cahier des charges; `README.md` is unchanged. | As merged from `atta`. Putting the cahier in the repo is still open. |
+| 2026-12-04 | **5. `outcome` in `gold.labeled_predictions`:** `denied` when at least one line is `DENIED`, `paid` when none is, `no_response` after 30 days without an answer. | The rule in `docs/person-a.md` (SS4), which asked Person B to confirm it. |
+| 2026-12-04 | **6. Response time:** later. | Not fixed on `atta`. The payer simulator samples 3 to 14 simulated days (cahier 4.3). |
+| 2026-12-04 | **7. LLM:** `qwen2.5:1.5b-instruct` on Ollama. | Person A's choice (see Versions above). |
+
+## Open decisions (cahier 15.2)
+
+| date | owner | decision | choice | reason |
+| --- | --- | --- | --- | --- |
+| 2026-12-04 | A + B | Base LLM: 1–3B parameters, licence that allows fine-tuning | `qwen2.5:1.5b-instruct` | Person A's choice, accepted by B. The 100-claim comparison (cahier 6.1) is not done. |
+| 2026-12-04 | A + B | LLM serving: vLLM or Ollama | Ollama 0.40.19 | Person A's choice. Runs on amd64 and arm64 (B's Apple Silicon Mac); vLLM has no Apple Silicon GPU backend. |
+| 2026-12-04 | A + B | Orchestrator: Prefect or Airflow | Prefect | Person A's drift monitor calls the Prefect deployment `retrain/default` (`docs/person-a.md`). |
+| 2026-12-04 | A + B | Hardware / GPU access | No GPU. The full stack is tested in GitHub Actions (amd64 and arm64). | See "How this version was made" above. |
+| 2026-12-04 | A + B | Simulated clock speed | 1 simulated day = 2 real minutes (`SIM_SECONDS_PER_DAY`) | Cahier default, used by Person A's clock. |
+| 2026-12-04 | A + B | Numeric thresholds | `risk_level` high from 0.5, medium from 0.3; release-gate thresholds: open | See Streaming above. Gate thresholds are not decided yet. |

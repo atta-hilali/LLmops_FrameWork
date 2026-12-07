@@ -224,6 +224,7 @@ the retraining. Scenarios S1 to S5 did not run on the stack either.
 | Some tests were wrong. An attack "failed" when the model explained nothing, and a test looked at Kafka before SS3 published. | Make them strict, and wait for everything that is saved and published. |
 | Installing on a Mac failed, because `xgboost-cpu` has no macOS version. Found by Person B. | Use `xgboost`, at the same version, on macOS. A test checks that every package installs on a Mac. |
 | The payer test could not read the lake: the generator's container has no lake address. | Use the truth's address, which is the same MinIO, and stop with a clear message if there is none. |
+| Maven Central sometimes refused every download for several minutes, so the Spark image could not be built. | Also look for the files in Google's copy of Maven Central. |
 
 ## What is not proven
 

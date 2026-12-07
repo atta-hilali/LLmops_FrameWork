@@ -8,18 +8,22 @@ ARG SPARK_VERSION
 ARG DELTA_VERSION=4.4.1
 # The Hadoop version included in this Spark release.
 ARG HADOOP_VERSION=3.4.2
+# Google's copy of Maven Central. It is only used when Maven Central fails.
+ARG MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/
 
 USER root
 
 # Download the jars now, so starting a job needs no internet access. The Delta
 # package must be the one built for this Spark version: delta-spark_4.1 for 4.1.x.
-# Maven Central sometimes refuses a download, so this tries up to 5 times.
+# Maven Central sometimes refuses downloads for several minutes, so each file is
+# also looked for in the mirror, and the whole download is tried up to 5 times.
 COPY infra/spark/add_jars.py /tmp/add_jars.py
 RUN set -eu; \
     spark_minor="${SPARK_VERSION%.*}"; \
     downloaded=no; \
     for attempt in 1 2 3 4 5; do \
         if /opt/spark/bin/spark-submit --master 'local[1]' --conf spark.jars.ivy=/tmp/ivy \
+            --repositories "${MAVEN_MIRROR}" \
             --packages "io.delta:delta-spark_${spark_minor}_2.13:${DELTA_VERSION},org.apache.spark:spark-sql-kafka-0-10_2.13:${SPARK_VERSION},org.apache.hadoop:hadoop-aws:${HADOOP_VERSION}" \
             --class org.apache.spark.examples.SparkPi \
             "/opt/spark/examples/jars/spark-examples_2.13-${SPARK_VERSION}.jar" 1; \

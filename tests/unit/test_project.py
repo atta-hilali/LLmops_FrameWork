@@ -47,6 +47,15 @@ def test_every_file_uses_the_same_spark_and_delta_versions():
     assert f'"io.delta:delta-spark_{minor}_2.13:{delta}"' in read("tests/conftest.py")
 
 
+def test_the_spark_image_can_download_its_jars_without_maven_central():
+    # Bug found in CI: Maven Central refused every download for several minutes,
+    # so all 5 attempts failed and the stack did not start.
+    dockerfile = read("infra/spark/Dockerfile")
+    mirror = re.search(r"^ARG MAVEN_MIRROR=(https://\S+/)$", dockerfile, re.MULTILINE)
+    assert mirror and "repo1.maven.org" not in mirror.group(1)
+    assert '--repositories "${MAVEN_MIRROR}"' in dockerfile
+
+
 @pytest.mark.parametrize(
     ("variable", "dockerfile"),
     [

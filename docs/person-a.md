@@ -127,8 +127,8 @@ and a new version number.
 4. Add a truth row with `record_type = payer_outcome` for each claim, using the
    `deltalake` package and `truth_store.storage_options()`, **never Spark**. These
    settings stop the two simulators from overwriting each other's commits.
-5. For scenario S3, set `volume_spikes` in the generator's `config.yaml`. The
-   generator controls the number of claims.
+5. For scenario S3, run the generator with the scenario: `make generate ARGS="--scenario S3"`.
+   It reads the `generator` part of `simulators/scenarios/S3.yaml`.
 
 ### SS2 (features)
 

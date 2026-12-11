@@ -4,6 +4,7 @@
     python3 scripts/e2e.py failure    killed jobs lose and double nothing
     python3 scripts/e2e.py load       100 claims per second for 5 minutes
     python3 scripts/e2e.py real-llm   risky claims are explained by the real model
+    python3 scripts/e2e.py payer      the payer simulator answers, and SS1 saves the answers
 
 WARNING: "failure" deletes all the data in the stack. Run each test on a new
 stack, because they expect empty tables. It only uses Python's standard library.
@@ -738,11 +739,63 @@ def test_real_llm(checks: Checks) -> None:
     print(f"INFO  response times on this computer, without a GPU: {times}")
 
 
+def test_payer(checks: Checks) -> None:
+    """Check the loop with the payer simulator (Person B).
+
+    Every claim must get one answer that follows the contract, SS1 must save it
+    with all its lines, and the truth must have an outcome for it.
+    """
+    services = run(*COMPOSE, "--profile", "*", "config", "--services").split()
+    if "payer-simulator" not in services:
+        print("INFO  skipped: this branch has no payer simulator (Person B)", flush=True)
+        return
+    seconds_per_day = float(settings()["SIM_SECONDS_PER_DAY"])
+    run(*COMPOSE, "--profile", "jobs", "up", "-d", *JOBS, "payer-simulator")
+    total = generate("payer", "--duration", "60")
+    wait_for_claims(total, minutes=12)
+
+    lake = ("LAKE_S3_ACCESS_KEY", "LAKE_S3_SECRET_KEY")
+
+    def check() -> Json:
+        return tagged(in_container("generator", "payer_check.py", env=lake), "PAYER")
+
+    def answered() -> bool:
+        found = check()
+        print(f"   answered claims: {found['answered_claims']} of {total['claims']}", flush=True)
+        return found["answered_claims"] >= total["claims"]
+
+    # Answers come 3 to 14 simulated days after their claim.
+    wait_until("every claim has its answer in silver", answered, (14 * seconds_per_day + 600) / 60)
+    found = check()
+    claims = total["claims"]
+    kafka = found["kafka"]
+    checks.equal("the payer answered every claim once", (kafka["claims"], kafka["responses"]),
+                 (claims, claims))  # fmt: skip
+    checks.equal("answers that break the contract", kafka["invalid"], 0)
+    checks.equal("dead letters for answers", found["dead_letters"], 0)
+    checks.equal("SS1 saved one answer for each claim", found["answered_claims"], claims)
+    checks.equal("claims with several answers", found["claims_answered_more_than_once"], 0)
+    checks.equal("answers for unknown claims", found["answers_for_unknown_claims"], 0)
+    lines = found["lines_of_answered_claims"]
+    checks.equal(
+        "silver.responses has every line of every answer once",
+        (found["response_line_rows"], found["response_line_keys"]),
+        (lines, lines),
+    )
+    checks.equal("the truth has the outcome of every claim", found["truth_payer_claims"], claims)
+    checks.true(
+        "answers agree with the injected errors (noise: 2% random denials)",
+        found["agreement"] is not None and found["agreement"] >= 0.95,
+        f"{found['agreement']} of {found['judged']} claims, statuses {found['claim_status']}",
+    )
+
+
 TESTS = {
     "pipeline": test_pipeline,
     "failure": test_failure,
     "load": test_load,
     "real-llm": test_real_llm,
+    "payer": test_payer,
 }
 
 

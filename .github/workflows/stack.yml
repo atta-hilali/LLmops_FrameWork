@@ -5,7 +5,9 @@ name: Full stack
 
 on:
   push:
-    branches: [atta]
+    branches: [atta, main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -30,6 +32,8 @@ jobs:
           - {test: pipeline, arch: arm64}
           # The default setup: Ollama, its model and the whole pipeline.
           - {test: real-llm, arch: amd64}
+          # The loop with the payer simulator (Person B); skipped where it is missing.
+          - {test: payer, arch: amd64}
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Free disk space and show the computer
@@ -50,6 +54,11 @@ jobs:
           else
             sed -i -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' \
                    -e 's/^LLM_BACKEND=.*/LLM_BACKEND=fake/' .env
+          fi
+          if [ "${{ matrix.test }}" = "payer" ]; then
+            # Answers come 3 to 14 simulated days later. 10 s per day keeps the
+            # wait under 3 minutes.
+            sed -i 's/^SIM_SECONDS_PER_DAY=.*/SIM_SECONDS_PER_DAY=10/' .env
           fi
       - name: Build and start the stack
         run: |

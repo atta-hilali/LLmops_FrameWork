@@ -10,6 +10,8 @@ This report says what was tested, what was found, and what is **not** proven.
 - **Computers:** temporary GitHub computers with 4 processors, about 16 GB of memory
   and no GPU. Cahier 12.1 asks for at least 8 processors and 32 GB. Their speed
   varies, so the times below are not a benchmark.
+- **Added on 2026-12-07:** the loop with Person B's payer simulator. See
+  [the loop with the payer simulator](#the-loop-with-the-payer-simulator-2026-12-07).
 
 ## Summary
 
@@ -172,6 +174,38 @@ education or medication reviews. The new mappings are used: 20 lines with 77067
 errors. To make that possible, the generator uses some visits more often and adds
 some procedures, so **its mix of visits is not the one in Synthea.**
 
+## The loop with the payer simulator (2026-12-07)
+
+The payer simulator is Person B's part and is not on `main` yet. To test the loop,
+the temporary branch `test/flow` merges `atta` with Person B's branch `AyoubK`
+(`463a401`). The merge had no conflicts.
+
+- **Results:** [CI](https://github.com/atta-hilali/LLmops_FrameWork/actions/runs/47787672102)
+  and [full stack](https://github.com/atta-hilali/LLmops_FrameWork/actions/runs/47787664901),
+  on commit `d1fae10`. All 11 jobs passed, so the earlier stack tests also pass with
+  Person B's code.
+- **Test:** `make payer-test`. The generator sends claims for 60 s, with 10 s for one
+  simulated day. The payer simulator answers each claim on `payer.responses`, and SS1
+  saves the answers in `silver.responses`.
+
+| Check | Result |
+|---|---|
+| Claims sent | 1,198, and 25 sent twice on purpose |
+| Claims answered by the payer, once each | 1,198 |
+| Answers that break the contract | 0 |
+| Answers in the dead-letter topic | 0 |
+| Answers saved by SS1, once each | 1,198 answers with 3,069 lines |
+| Answers for claims that do not exist | 0 |
+| Truth records with the payer's decision | 1,198 |
+| Decisions that match the injected errors | 98.25%. The target is 95%, because the payer also denies 2% of claims at random. |
+| Containers still healthy at the end | 18 of 18 |
+
+The payer paid 877 claims, partly paid 187 and denied 134.
+
+**Not tested yet:** SS4 (Person B), which joins the answers to the predictions, does
+not exist yet. So no answer reaches `gold.labeled_predictions`, the drift monitor or
+the retraining. Scenarios S1 to S5 did not run on the stack either.
+
 ## Main problems found and fixed
 
 | Problem | Fix |
@@ -188,6 +222,9 @@ some procedures, so **its mix of visits is not the one in Synthea.**
 | With Synthea data, 3 of the 8 types of error never happened. | Use more suitable visits and procedures. |
 | The Ollama image only worked on amd64. | Support arm64, with its own checksum. |
 | Some tests were wrong. An attack "failed" when the model explained nothing, and a test looked at Kafka before SS3 published. | Make them strict, and wait for everything that is saved and published. |
+| Installing on a Mac failed, because `xgboost-cpu` has no macOS version. Found by Person B. | Use `xgboost`, at the same version, on macOS. A test checks that every package installs on a Mac. |
+| The payer test could not read the lake: the generator's container has no lake address. | Use the truth's address, which is the same MinIO, and stop with a clear message if there is none. |
+| Maven Central sometimes refused every download for several minutes, so the Spark image could not be built. | Also look for the files in Google's copy of Maven Central. |
 
 ## What is not proven
 
@@ -226,7 +263,8 @@ some procedures, so **its mix of visits is not the one in Synthea.**
   Ollama image builds and starts.
 - Person A's own computer, for the whole stack. It crashed twice while Docker was
   running, and the cause is not known.
-- Any of Person B's parts, or SS4 and SS5 running together.
+- Person B's parts, except the payer simulator in the test above. SS4 and SS5 running
+  together.
 - MinIO gets no more security updates. Use this stack for development only.
 
 ## Decisions to make
@@ -263,6 +301,7 @@ make load-test
 make failure-test              # deletes all the data in the stack
 make real-llm-test             # needs LLM_BACKEND=ollama
 make test-llm                  # attacks (needs Ollama and its model)
+make payer-test                # needs the payer simulator (Person B)
 ```
 
 Except for the attacks and `real-llm-test`, CI uses `LLM_BACKEND=fake` and an empty

@@ -2,9 +2,11 @@ name: CI
 
 on:
   push:
-    branches: [atta]
+    # A run on main also makes the Spark package cache that every branch can use.
+    branches: [atta, main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read

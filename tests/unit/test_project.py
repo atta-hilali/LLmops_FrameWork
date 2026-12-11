@@ -47,6 +47,15 @@ def test_every_file_uses_the_same_spark_and_delta_versions():
     assert f'"io.delta:delta-spark_{minor}_2.13:{delta}"' in read("tests/conftest.py")
 
 
+def test_the_spark_image_can_download_its_jars_without_maven_central():
+    # Bug found in CI: Maven Central refused every download for several minutes,
+    # so all 5 attempts failed and the stack did not start.
+    dockerfile = read("infra/spark/Dockerfile")
+    mirror = re.search(r"^ARG MAVEN_MIRROR=(https://\S+/)$", dockerfile, re.MULTILINE)
+    assert mirror and "repo1.maven.org" not in mirror.group(1)
+    assert '--repositories "${MAVEN_MIRROR}"' in dockerfile
+
+
 @pytest.mark.parametrize(
     ("variable", "dockerfile"),
     [
@@ -80,17 +89,26 @@ def test_every_image_and_package_has_an_exact_version():
     for path in (ROOT / "requirements").glob("*.txt"):
         for line in path.read_text(encoding="utf-8").splitlines():
             if line and not line.startswith("#"):
-                assert re.fullmatch(r"[A-Za-z0-9._-]+==[0-9][A-Za-z0-9.]*", line), line
+                pattern = r"[A-Za-z0-9._-]+==[0-9][A-Za-z0-9.]*(; sys_platform [!=]= \"\w+\")?"
+                assert re.fullmatch(pattern, line), line
     for path in (ROOT / "infra").rglob("Dockerfile"):
         assert ":latest" not in path.read_text(encoding="utf-8"), path
+
+
+def test_every_package_installs_on_a_mac():
+    """xgboost-cpu has no macOS version, so a Mac must get xgboost instead."""
+    text = read("requirements/spark.txt")
+    assert 'xgboost-cpu==3.2.0; sys_platform != "darwin"' in text
+    assert 'xgboost==3.2.0; sys_platform == "darwin"' in text
 
 
 def test_the_same_package_never_has_two_versions():
     versions = {}
     for path in (ROOT / "requirements").glob("*.txt"):
         for line in path.read_text(encoding="utf-8").splitlines():
-            if "==" in line:
-                name, version = line.split("==")
+            requirement = line.split(";")[0].strip()  # without "; sys_platform ..."
+            if "==" in requirement:
+                name, version = requirement.split("==")
                 assert versions.setdefault(name.lower(), version) == version, name
 
 

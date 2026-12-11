@@ -19,6 +19,7 @@ COPY models ./models
 COPY monitoring ./monitoring
 COPY pipelines ./pipelines
 COPY prompts ./prompts
+COPY review_ui ./review_ui
 COPY simulators ./simulators
 # The drift monitor only uses the table locations, which do not need Spark.
 COPY streaming ./streaming

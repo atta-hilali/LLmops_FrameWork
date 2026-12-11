@@ -1,0 +1,9 @@
+# S1 New authorization rule (cahier 4.4): PAYER-B starts requiring an authorization
+# for MRI on day 10. Expected: recall drops for PAYER-B, quality drift alert, retrain.
+id: S1
+description: PAYER-B requires prior authorization for MRI from day 10
+changes:
+  - payer: PAYER-B
+    rule: B-AUTH
+    from_day: 10
+    params: {procedures: requires_auth, exempt: []}

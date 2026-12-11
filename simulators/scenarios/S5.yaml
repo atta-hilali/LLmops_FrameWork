@@ -1,0 +1,10 @@
+# S5 Rule removed (cahier 4.4): a payer stops requiring an attachment.
+# Expected: false alarms rise, precision drops, retrain. The generator keeps injecting
+# missing_attachment errors, which PAYER-C now pays.
+id: S5
+description: PAYER-C stops requiring attachments from day 10
+changes:
+  - payer: PAYER-C
+    rule: C-ATTACHMENT
+    from_day: 10
+    remove: true

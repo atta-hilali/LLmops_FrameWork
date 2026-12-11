@@ -1,0 +1,22 @@
+checkpoint_root: ${CHECKPOINT_ROOT:-/checkpoints}
+# SS4 runs in the same application as SS5 (docs/person-a.md), so it uses the same
+# trigger interval.
+trigger_seconds: 5
+# A prediction without an answer after this many simulated days gets no_response.
+no_response_after_days: 30
+
+# Category of a denial, from the CARC of its first denied line (X12 meanings).
+# A code that is not listed gets "unknown".
+carc_categories:
+  "197": prior_authorization
+  "15": prior_authorization
+  "11": coding
+  "4": coding
+  "252": documentation
+  "16": documentation
+  "29": timely_filing
+  "45": pricing_contract
+  "18": duplicate
+  "31": eligibility_coverage
+  "204": eligibility_coverage
+  "96": eligibility_coverage

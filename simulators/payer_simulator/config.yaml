@@ -1,0 +1,26 @@
+# Payer simulator settings. Environment variables and command-line options override
+# the connection settings (see __main__.py); everything about behaviour is here.
+seed: 42
+consumer_group: payer-simulator      # Kafka consumer group on claims.submitted
+
+# Date compared with each rule's effective_from / effective_until:
+# submission_date (the claim's event_time) or date_of_service (cahier task 3).
+# submission_date makes a scenario switch sharply on its day, as the D2 check expects;
+# with date_of_service, S1 ramps up slowly and S4 shows nothing in a short run.
+rule_date: submission_date
+
+# Every payer's answer_delay_days must stay inside these bounds (simulated days).
+min_delay_days: 3
+max_delay_days: 14
+
+# Noise (cahier 4.3), so the task is never perfectly learnable.
+random_denial_rate: 0.02     # share of claims that get one line denied for no rule
+wrong_reason_rate: 0.03      # share of denied lines that carry another rule's codes
+
+# How often the release loop checks the queue, in real seconds.
+release_interval_seconds: 1.0
+
+# Files, relative to this folder.
+rules_dir: rules
+reason_codes: reference/reason_codes.yaml
+scenarios_dir: ../scenarios

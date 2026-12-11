@@ -788,6 +788,71 @@ def test_payer(checks: Checks) -> None:
         found["agreement"] is not None and found["agreement"] >= 0.95,
         f"{found['agreement']} of {found['judged']} claims, statuses {found['claim_status']}",
     )
+    check_learning(checks)
+
+
+def check_learning(checks: Checks) -> None:
+    """Check Person B's learning loop on the answered claims of the payer test.
+
+    SS2 fills the features, SS4 (with SS5) the outcomes, SS6 the metrics in Delta
+    and Postgres. Then the first model is trained, passes the gates and becomes the
+    champion, and SS3 scores new claims with it.
+    """
+    services = run(*COMPOSE, "--profile", "*", "config", "--services").split()
+    if "trainer" not in services:
+        print("INFO  skipped: this branch has no learning loop (Person B)", flush=True)
+        return
+    step("Start SS2, SS6, the review screen and the simulated reviewer")
+    run(*COMPOSE, "--profile", "jobs", "up", "-d", "ss2", "ss6", "review-ui", "reviewer")
+
+    def learning() -> Json:
+        return tagged(in_container("drift-monitor", "learning_check.py"), "LEARNING")
+
+    def filled() -> bool:
+        found = learning()
+        print(f"   features {found['features_rows']}, outcomes {found['labeled_with_outcome']}"
+              f", metrics {found['metrics_rows']}", flush=True)  # fmt: skip
+        return min(found["features_rows"], found["labeled_with_outcome"], found["metrics_rows"]) > 0
+
+    wait_until("SS2, SS4 and SS6 filled their tables", filled, 10)
+    found = learning()
+    checks.equal("SS2 wrote every scoring feature", len(found["feature_names"]) >= 5, True)
+    checks.true("SS2 keeps one row per feature and entity", found["features_keys_unique"])
+    checks.true(
+        "SS4 labeled the answered predictions",
+        found["labeled_with_outcome"] >= 0.9 * found["labeled_rows"],
+        f"{found['labeled_with_outcome']} of {found['labeled_rows']}",
+    )
+    checks.true("SS4 keeps one row per prediction", found["labeled_keys_unique"])
+    checks.true("SS6 wrote windows for every payer and ALL", "ALL" in found["metrics_payers"],
+                found["metrics_payers"])  # fmt: skip
+    user = settings()["POSTGRES_USER"]
+    copied = run(*COMPOSE, "exec", "-T", "postgres", "psql", "-U", user, "-d", "shield", "-tAc",
+                 "SELECT count(*) FROM metrics_windowed").strip()  # fmt: skip
+    checks.true("SS6 copied the metrics to Postgres", copied.isdigit() and int(copied) > 0, copied)
+
+    step("Train the first model: datasets, evaluation, gates, promotion")
+    run(*COMPOSE, "--profile", "jobs", "up", "-d", "prefect")
+    commit = run("git", "rev-parse", "HEAD").strip()
+    output = run(*COMPOSE, "--profile", "jobs", "run", "--rm", "-T", "-e", f"GIT_COMMIT={commit}",
+                 "trainer", "python", "-m", "models.risk_b1", "release", "--reason",
+                 "first release (e2e)", check=False)  # fmt: skip
+    print(output[-3000:], flush=True)
+    outcome = json.loads(output.strip().splitlines()[-1]) if output.strip() else {}
+    checks.equal("the first model passed the gates and became the champion",
+                 outcome.get("decision"), "promoted")  # fmt: skip
+    if outcome.get("decision") != "promoted":
+        return
+    label = f"shield-risk:{outcome['model_version']}"
+    generate("after-release", "--duration", "20")
+
+    def scored_by_champion() -> bool:
+        return label in learning()["model_versions"]
+
+    wait_until("SS3 scores new claims with the new champion", scored_by_champion, 5)
+    found = learning()
+    checks.true("SS3 uses the trained champion", label in found["model_versions"],
+                found["served_by"])  # fmt: skip
 
 
 TESTS = {

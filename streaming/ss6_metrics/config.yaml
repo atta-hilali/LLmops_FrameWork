@@ -1,0 +1,12 @@
+checkpoint_root: ${CHECKPOINT_ROOT:-/checkpoints}
+trigger_seconds: ${SS6_TRIGGER_S:-30}
+# A prediction counts as "predicted denial" at these risk levels (risk high = 0.5,
+# docs/decisions.md). Only the outcomes denied and paid are used for quality.
+positive_levels: [high]
+# Grafana reads the copy in Postgres (infra/postgres/init.sql). Empty host: no copy.
+postgres:
+  host: ${POSTGRES_HOST:-}
+  port: ${POSTGRES_PORT:-5432}
+  dbname: ${POSTGRES_DB:-shield}
+  user: ${POSTGRES_USER:-shield}
+  password: ${POSTGRES_PASSWORD:-}

@@ -21,6 +21,8 @@ derby.log
 mlruns/
 *.jar
 *.log
+# Output of demos/stream_payer_responses (Person B)
+_run/
 
 # Editors and OS
 .vscode/

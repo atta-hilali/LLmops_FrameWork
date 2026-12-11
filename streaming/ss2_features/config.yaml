@@ -1,0 +1,7 @@
+checkpoint_root: ${CHECKPOINT_ROOT:-/checkpoints}
+# Features change slowly (their windows are 1 hour to 30 simulated days), so
+# SS2 does not need to run as often as SS1.
+trigger_seconds: ${SS2_TRIGGER_S:-10}
+# Only the events of the last days are read: the longest window is 30 days, and an
+# answer comes at most 14 days after its claim.
+history_days: 50

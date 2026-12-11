@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from importlib import resources
+from pathlib import Path
 from typing import Any
 
 import yaml
@@ -31,6 +32,9 @@ from simulators.claim_generator.errors import (
 from simulators.claim_generator.notes import add_typo, write_contradicting_note, write_note
 from simulators.claim_generator.visits import MAX_LINES, Visit
 from simulators.clock import format_utc
+
+# Scenario files (cahier 4.4), shared with the payer simulator (Person B).
+SCENARIOS = Path(__file__).resolve().parents[1] / "scenarios"
 
 # A duplicate copies one of the latest clean claims.
 _HISTORY_SIZE = 500
@@ -106,10 +110,38 @@ class GeneratorSettings:
     @classmethod
     def load(cls, **overrides: Any) -> GeneratorSettings:
         """Read config.yaml. Overrides that are ``None`` are ignored."""
-        text = resources.files(__package__).joinpath("config.yaml").read_text(encoding="utf-8")
-        raw = yaml.safe_load(text)
+        raw = default_config()
         raw.update({key: value for key, value in overrides.items() if value is not None})
         return cls.from_dict(raw)
+
+
+def default_config() -> dict[str, Any]:
+    """Return the content of config.yaml."""
+    text = resources.files(__package__).joinpath("config.yaml").read_text(encoding="utf-8")
+    return yaml.safe_load(text)
+
+
+def scenario_settings(name: str, folder: Path = SCENARIOS) -> dict[str, Any]:
+    """Return what a scenario changes in the generator, by ID (S3) or by file path.
+
+    A scenario's ``generator`` section uses the names of config.yaml, for example
+    ``volume_spikes``. Scenarios that only change payer rules have none: they are
+    switched on in the payer simulator (make scenario S=...).
+    """
+    path = Path(name) if name.endswith((".yaml", ".yml")) else folder / f"{name}.yaml"
+    if not path.is_file():
+        raise ValueError(f"there is no scenario file {path}")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    changes = raw.get("generator")
+    if not changes:
+        raise ValueError(
+            f"{raw.get('id', name)} changes no generator setting. Switch it on in the "
+            "payer simulator instead: make scenario S=..."
+        )
+    unknown = set(changes) - set(default_config())
+    if unknown:
+        raise ValueError(f"{path} changes unknown generator settings: {sorted(unknown)}")
+    return changes
 
 
 @dataclass(frozen=True)

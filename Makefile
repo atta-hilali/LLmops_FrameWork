@@ -89,3 +89,6 @@ dashboards:  ## Build the Grafana dashboards again
 
 coverage:  ## Show Synthea mapping coverage: make coverage ARGS=path/to/csv
 	python3 -m simulators.claim_generator.synthea.loader --dir $(ARGS)
+
+payer-test: env  ## Test the loop with the payer simulator (Person B)
+	python3 scripts/e2e.py payer

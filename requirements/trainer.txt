@@ -1,0 +1,4 @@
+# Extra libraries of Person B's trainer image (infra/trainer/Dockerfile), installed on
+# top of the Spark image with requirements/spark.txt as constraints.
+prefect==3.9.8
+confluent-kafka==2.16.2

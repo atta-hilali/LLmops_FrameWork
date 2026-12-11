@@ -14,11 +14,13 @@ RATE ?=
 DURATION ?=
 ARGS ?=
 S ?=
+V ?=
 
 .DEFAULT_GOAL := help
 .PHONY: help env up down reset ps logs package generate ss1 ss3 ss5 drift demo \
         lint test test-llm load-test failure-test real-llm-test e2e dashboards coverage \
-        payer payer-status scenario
+        payer payer-status scenario ss2 ss6 learning review retrain model-status promote \
+        rollback
 
 help:  ## Show the commands
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -56,8 +58,36 @@ ss1: env  ## Start SS1 (ingest)
 ss3: env  ## Start SS3 (scoring)
 	$(JOBS) up -d ss3
 
-ss5: env  ## Start SS5 (feedback). Once SS4 exists, they must share one application
+ss5: env  ## Start SS4 and SS5 (outcomes and feedback), which share one application
 	$(JOBS) up -d ss5
+
+ss2: env  ## Start SS2 (features, Person B)
+	$(JOBS) up -d ss2
+
+ss6: env  ## Start SS6 (metrics to Delta and Postgres, Person B)
+	$(JOBS) up -d ss6
+
+learning: env  ## Start Prefect and the trainer (deployment retrain/default)
+	GIT_COMMIT=$$(git rev-parse HEAD) $(JOBS) up -d prefect trainer
+
+review: env  ## Start the review screen (http://localhost:8501) and the simulated reviewer
+	$(JOBS) up -d review-ui reviewer
+
+retrain: env  ## Retrain now: datasets, training, evaluation, gates, registration
+	GIT_COMMIT=$$(git rev-parse HEAD) $(JOBS) run --rm trainer \
+		python -m models.risk_b1 release --reason "$(or $(ARGS),manual)"
+
+model-status: env  ## Show the model behind @champion, @challenger and @previous
+	$(JOBS) run --rm --no-deps trainer python -m pipelines.promote status
+
+promote: env  ## Promote a challenger, for example: make promote V=2
+	@test -n "$(V)" || { echo "Name a version: make promote V=2"; exit 1; }
+	$(JOBS) run --rm --no-deps trainer python -m pipelines.promote promote \
+		--version $(V) --reason "$(or $(ARGS),manual promotion)"
+
+rollback: env  ## Make @previous the champion again
+	$(JOBS) run --rm --no-deps trainer python -m pipelines.promote rollback \
+		--reason "$(or $(ARGS),manual rollback)"
 
 drift: env  ## Start the drift monitor
 	$(JOBS) up -d drift-monitor
@@ -72,7 +102,7 @@ scenario: env  ## Switch a payer scenario on, for example: make scenario S=S1
 	@test -n "$(S)" || { echo "Name a scenario: make scenario S=S1"; exit 1; }
 	$(JOBS) run --rm --no-deps payer-simulator scenario $(S)
 
-demo: up ss1 ss3 ss5 drift  ## Start everything, then send claims for 10 minutes
+demo: up ss1 ss2 ss3 ss5 ss6 drift payer learning review  ## Start everything, then send claims for 10 minutes
 	$(COMPOSE) run --rm generator --duration 600 --malformed-rate 0.01
 
 lint:  ## Check the code style

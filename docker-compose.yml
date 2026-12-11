@@ -2,7 +2,8 @@
 #
 # Services without a profile always start. The other profiles are:
 #   llm    Ollama and its model (set by COMPOSE_PROFILES in .env)
-#   jobs   SS1, SS3, SS5 and the drift monitor
+#   jobs   the streaming jobs, the drift monitor, the payer simulator, Prefect,
+#          the trainer, the review screen and the simulated reviewer
 #   tools  commands that run once, such as the claim generator
 #
 # Every port is open on this computer only. Services reach each other by name.
@@ -22,6 +23,16 @@ x-spark-image: &spark-image
     args:
       SPARK_VERSION: ${SPARK_VERSION}
       DELTA_VERSION: ${DELTA_VERSION}
+
+# Person B's trainer: the Spark image plus Prefect. It must be built after the Spark
+# image, which "service:spark-master" makes sure of.
+x-trainer: &trainer
+  image: denial-shield/trainer:${SPARK_VERSION}
+  build:
+    context: .
+    dockerfile: infra/trainer/Dockerfile
+    additional_contexts:
+      spark-base: service:spark-master
 
 x-lake-env: &lake-env
   LAKE_S3_ENDPOINT: http://minio:9000
@@ -251,6 +262,8 @@ services:
       LLM_BATCH_BUDGET_S: ${LLM_BATCH_BUDGET_S:-60}
     ports: ["127.0.0.1:4043:4040"]
 
+  # SS4 (Person B) and SS5 both write gold.labeled_predictions, so they run in one
+  # application (docs/person-a.md). The service keeps the name ss5.
   ss5:
     <<: *spark-job
     hostname: ss5
@@ -265,8 +278,50 @@ services:
       - --conf=spark.driver.bindAddress=0.0.0.0
       - --py-files=/opt/shield/dist/shield.zip
       - /opt/shield/streaming/run.py
+      - ss4
       - ss5
     ports: ["127.0.0.1:4045:4040"]
+
+  # --- Person B's streaming jobs ---
+  ss2:
+    <<: *spark-job
+    hostname: ss2
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master=${SPARK_MASTER_URL}
+      - --driver-memory=${SPARK_DRIVER_MEMORY}
+      - --executor-memory=${SPARK_EXECUTOR_MEMORY}
+      - --conf=spark.cores.max=1
+      - --conf=spark.executor.cores=1
+      - --conf=spark.driver.host=ss2
+      - --conf=spark.driver.bindAddress=0.0.0.0
+      - --py-files=/opt/shield/dist/shield.zip
+      - /opt/shield/streaming/run.py
+      - ss2
+    ports: ["127.0.0.1:4042:4040"]
+
+  ss6:
+    <<: *spark-job
+    hostname: ss6
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master=${SPARK_MASTER_URL}
+      - --driver-memory=${SPARK_DRIVER_MEMORY}
+      - --executor-memory=${SPARK_EXECUTOR_MEMORY}
+      - --conf=spark.cores.max=1
+      - --conf=spark.executor.cores=1
+      - --conf=spark.driver.host=ss6
+      - --conf=spark.driver.bindAddress=0.0.0.0
+      - --py-files=/opt/shield/dist/shield.zip
+      - /opt/shield/streaming/run.py
+      - ss6
+    environment:
+      <<: *spark-job-env
+      # SS6 copies its metrics to Postgres for the Grafana quality dashboard.
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:4046:4040"]
 
   # --- Models ---
   mlflow:
@@ -418,7 +473,7 @@ services:
       <<: *lake-env
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       PUSHGATEWAY_URL: pushgateway:9091
-      PREFECT_API_URL: ${PREFECT_API_URL:-}
+      PREFECT_API_URL: ${PREFECT_API_URL:-http://prefect:4200/api}
       SIM_SECONDS_PER_DAY: ${SIM_SECONDS_PER_DAY}
       DRIFT_STATE_FILE: /data/drift/state.json
     volumes: ["app-data:/data"]
@@ -445,6 +500,86 @@ services:
     depends_on:
       kafka-init: {condition: service_completed_successfully}
       minio-init: {condition: service_completed_successfully}
+
+  # --- Learning loop (Person B) ---
+  # Prefect's server. It runs from the trainer image, which has Prefect installed.
+  prefect:
+    <<: *trainer
+    profiles: [jobs]
+    restart: unless-stopped
+    command: ["/opt/venv/bin/prefect", "server", "start", "--host", "0.0.0.0", "--port", "4200"]
+    environment:
+      PREFECT_HOME: /data/prefect
+      PREFECT_SERVER_ANALYTICS_ENABLED: "false"
+    volumes: ["app-data:/data"]
+    ports: ["127.0.0.1:4200:4200"]
+    healthcheck:
+      test:
+        - CMD
+        - /opt/venv/bin/python
+        - -c
+        - "import urllib.request as u; u.urlopen('http://127.0.0.1:4200/api/health', timeout=4)"
+      interval: 10s
+      timeout: 6s
+      retries: 30
+      start_period: 20s
+
+  # Serves the deployment retrain/default: datasets, training, evaluation, gates.
+  trainer:
+    <<: *trainer
+    profiles: [jobs]
+    restart: unless-stopped
+    environment:
+      <<: *lake-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      PREFECT_API_URL: http://prefect:4200/api
+      LLM_SERVICE_URL: http://llm-service:8000
+      LLM_CLIENT_TIMEOUT_S: ${LLM_CLIENT_TIMEOUT_S}
+      LLM_MODEL: ${LLM_MODEL}
+      GIT_COMMIT: ${GIT_COMMIT:-}
+      TRAINER_IMAGE: denial-shield/trainer:${SPARK_VERSION}
+      RELEASE_DIR: /data/releases
+      RETRAIN_CRON: ${RETRAIN_CRON:-}
+    volumes: ["app-data:/data"]
+    depends_on:
+      prefect: {condition: service_healthy}
+      mlflow: {condition: service_healthy}
+      lake-init: {condition: service_completed_successfully}
+
+  # The review screen: http://localhost:8501
+  review-ui:
+    <<: *app
+    profiles: [jobs]
+    restart: unless-stopped
+    command: ["uvicorn", "review_ui.app:app", "--host", "0.0.0.0", "--port", "8501"]
+    environment:
+      <<: *lake-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SIM_CLOCK_FILE: /data/sim/clock.json
+      SIM_SECONDS_PER_DAY: ${SIM_SECONDS_PER_DAY}
+    volumes: ["app-data:/data"]
+    ports: ["127.0.0.1:8501:8501"]
+    depends_on:
+      lake-init: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
+
+  # The simulated reviewer (reviewer_id SIM). It decides from the payer's answers in
+  # the lake; it never reads the truth bucket.
+  reviewer:
+    <<: *app
+    profiles: [jobs]
+    restart: unless-stopped
+    command: ["python", "-m", "review_ui.reviewer", "--interval", "10"]
+    environment:
+      <<: *lake-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SIM_CLOCK_FILE: /data/sim/clock.json
+      SIM_SECONDS_PER_DAY: ${SIM_SECONDS_PER_DAY}
+    volumes: ["app-data:/data"]
+    depends_on:
+      lake-init: {condition: service_completed_successfully}
+      kafka-init: {condition: service_completed_successfully}
 
   # --- Commands that run once ---
   generator:

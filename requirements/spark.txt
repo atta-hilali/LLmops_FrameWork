@@ -9,6 +9,9 @@ prometheus-client==0.26.0
 pyarrow==26.0.1
 PyYAML==6.0.4
 scikit-learn==1.9.1
+# SS6 (Person B) copies its metrics to Postgres.
+psycopg==3.3.10
+psycopg-binary==3.3.10
 # xgboost-cpu has no macOS version. On a Mac, the full xgboost (same version) is used.
 xgboost-cpu==3.2.0; sys_platform != "darwin"
 xgboost==3.2.0; sys_platform == "darwin"

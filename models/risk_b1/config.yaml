@@ -1,0 +1,34 @@
+# Risk model B1 settings. Environment variables fill the connection settings.
+model_name: shield-risk
+seed: 42
+# Same value as SS3's cascade_threshold and the "high" risk level (docs/decisions.md):
+# a claim at or above it counts as a predicted denial.
+threshold: 0.5
+
+datasets:
+  # Parquet folders: <root>/gold/datasets/<version>/<split>. Empty root: s3a://gold/...
+  root: ${LAKE_ROOT:-}
+  recent_days: 2          # the last simulated days with answers form the recent set
+  golden_share: 0.25      # share of the older answered claims frozen as the golden set
+  golden_max: 400
+  golden_version: golden-v1
+  min_train: 50           # fewer training examples than this: no model is trained
+
+model:
+  max_iter: 200
+  learning_rate: 0.1
+  max_leaf_nodes: 31
+
+evaluation:
+  llm_url: ${LLM_SERVICE_URL:-http://llm-service:8000}
+  llm_timeout_seconds: ${LLM_CLIENT_TIMEOUT_S:-20}
+  llm_max_calls: 40       # flagged claims sent to the LLM, per set
+  injection_cases: tests/integration/injection_cases.yaml
+
+release:
+  # Exact versions saved in the release bundle (gate G6).
+  code_commit: ${GIT_COMMIT:-}
+  image_tag: ${TRAINER_IMAGE:-}
+  llm_base: ${LLM_MODEL:-qwen2.5:1.5b-instruct}
+  llm_adapter_version: ${LLM_ADAPTER_VERSION:-base}
+  reports_dir: ${RELEASE_DIR:-/data/releases}

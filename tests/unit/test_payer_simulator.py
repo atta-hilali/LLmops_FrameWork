@@ -193,20 +193,37 @@ def test_s1_does_not_change_other_payers(payer):
 
 @pytest.mark.parametrize(("day", "late"), [(9, False), (10, True), (11, True)])
 def test_s4_cuts_the_filing_deadline_to_60_days_on_day_10(day, late):
-    # The switch is checked against the submission date here: with the date of service,
-    # every claim sent 75 days after its visit has a service date long before day 10.
+    # The default rule date is the submission date, so the switch follows the day the
+    # claim is sent, not the visit 75 days earlier.
     claim = clean_claim(service_day=day - 75, submit_day=day)  # sent 75 days after the visit
-    sim = quiet_sim(scenarios=["S4"], rule_date="submission_date")
-    decision = sim.engine.decide(claim)
+    decision = quiet_sim(scenarios=["S4"]).engine.decide(claim)
     assert (decision.truth_lines[0]["rule_type"] == "filing_deadline") is late
 
 
+def test_s4_with_the_date_of_service_keeps_the_old_deadline_for_old_visits():
+    claim = clean_claim(service_day=-65, submit_day=12)  # visit before day 10
+    sim = quiet_sim(scenarios=["S4"], rule_date="date_of_service")
+    assert sim.engine.decide(claim).claim_status == "PAID"
+
+
+@pytest.mark.parametrize(("procedure", "diagnosis"), [("97110", "M54.50"), ("93306", "I10")])
 @pytest.mark.parametrize(("day", "required"), [(9, True), (10, False), (11, False)])
-def test_s5_payer_c_stops_requiring_the_therapy_plan_on_day_10(day, required):
+def test_s5_payer_c_stops_requiring_attachments_on_day_10(day, required, procedure, diagnosis):
     claim = clean_claim(payer="PAYER-C", service_day=day, submit_day=day,
-                        lines=[("97110", 1, 65.0)])  # fmt: skip
+                        lines=[(procedure, 1, 65.0)])  # fmt: skip
+    claim["diagnosis_codes"] = [diagnosis]
     decision = quiet_sim(scenarios=["S5"]).engine.decide(claim)
     assert (decision.claim_status == "DENIED") is required
+    if required:
+        assert decision.truth_lines[0]["rule_type"] == "attachment_required"
+
+
+def test_s5_removes_the_rule_without_a_new_version():
+    payers = load_payers(CONFIG["rules_dir"], 3, 14)
+    apply_scenario(payers, load_scenario(CONFIG["scenarios_dir"] / "S5.yaml"), START.date())
+    attach = [rule for rule in payers["PAYER-C"].rules if rule.type == "attachment_required"]
+    assert len(attach) == 1
+    assert attach[0].effective_until == date(2026, 3, 10)
 
 
 def test_scenario_change_ends_the_old_rule_version():

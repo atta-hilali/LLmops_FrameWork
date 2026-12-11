@@ -153,8 +153,9 @@ def day_to_date(sim_start: date, sim_day: int) -> date:
 def apply_scenario(payers: dict[str, Payer], scenario: Scenario, sim_start: date) -> None:
     """Change ``payers`` in place: each changed rule ends on its day and a new version starts.
 
-    The old version keeps deciding claims whose rule date is before that day, so a
-    claim's answer never depends on when it happens to be processed.
+    A change with ``remove: true`` only ends the rule: no new version starts. The old
+    version keeps deciding claims whose rule date is before that day, so a claim's
+    answer never depends on when it happens to be processed.
     """
     for change in scenario.changes:
         payer = payers[change["payer"]]
@@ -165,15 +166,17 @@ def apply_scenario(payers: dict[str, Payer], scenario: Scenario, sim_start: date
         if not old.active_on(switch):
             day = change["from_day"]
             raise ValueError(f"{scenario.id}: rule {old.id} is not active on day {day}")
-        new = replace(
-            old,
-            id=f"{old.id}@{scenario.id}",
-            effective_from=switch,
-            params=dict(change["params"]),
-            scenario=scenario.id,
-        )
         rules = [replace(r, effective_until=switch) if r is old else r for r in payer.rules]
-        payers[payer.payer_id] = replace(payer, rules=(*rules, new))
+        if not change.get("remove", False):
+            new = replace(
+                old,
+                id=f"{old.id}@{scenario.id}",
+                effective_from=switch,
+                params=dict(change["params"]),
+                scenario=scenario.id,
+            )
+            rules.append(new)
+        payers[payer.payer_id] = replace(payer, rules=tuple(rules))
 
 
 # --- rule checks -----------------------------------------------------------------------

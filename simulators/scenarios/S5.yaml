@@ -2,9 +2,9 @@
 # Expected: false alarms rise, precision drops, retrain. The generator keeps injecting
 # missing_attachment errors, which PAYER-C now pays.
 id: S5
-description: PAYER-C stops requiring the therapy plan for 97110 from day 10
+description: PAYER-C stops requiring attachments from day 10
 changes:
   - payer: PAYER-C
     rule: C-ATTACHMENT
     from_day: 10
-    params: {documents: from_codes, exempt: ["97110"]}
+    remove: true

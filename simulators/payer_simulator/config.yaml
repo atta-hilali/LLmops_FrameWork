@@ -4,8 +4,10 @@ seed: 42
 consumer_group: payer-simulator      # Kafka consumer group on claims.submitted
 
 # Date compared with each rule's effective_from / effective_until:
-# date_of_service (cahier task 3) or submission_date (the claim's event_time).
-rule_date: date_of_service
+# submission_date (the claim's event_time) or date_of_service (cahier task 3).
+# submission_date makes a scenario switch sharply on its day, as the D2 check expects;
+# with date_of_service, S1 ramps up slowly and S4 shows nothing in a short run.
+rule_date: submission_date
 
 # Every payer's answer_delay_days must stay inside these bounds (simulated days).
 min_delay_days: 3

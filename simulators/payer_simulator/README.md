@@ -62,7 +62,7 @@ being sent may be sent again (same `response_id`).
 |---|---|---|
 | `seed` | 42 | Each claim's answer is seeded with `seed` + `claim_id`, so it does not depend on arrival order |
 | `consumer_group` | `payer-simulator` | Kafka consumer group |
-| `rule_date` | `date_of_service` | Date compared with `effective_from` / `effective_until`; or `submission_date` |
+| `rule_date` | `submission_date` | Date compared with `effective_from` / `effective_until`; or `date_of_service` (S1 then ramps up slowly and S4 shows nothing in a short run) |
 | `min_delay_days`, `max_delay_days` | 3, 14 | Bounds that every payer's `answer_delay_days` must respect |
 | `random_denial_rate` | 0.02 | Share of claims with one line denied for no rule |
 | `wrong_reason_rate` | 0.03 | Share of denied lines sent with another rule's codes |
@@ -85,7 +85,8 @@ being sent may be sent again (same `response_id`).
   RARC, taxonomy category and at least 3 wordings.
 - `../scenarios/S*.yaml`: each change names a payer, a rule and `from_day`. The old
   rule ends that day and a new version (`<rule id>@<scenario>`) starts with the new
-  `params`. S3 changes no rule: it is the generator's `volume_spikes` setting.
+  `params`; with `remove: true` (S5) the rule just ends. S3 changes no rule: it is the
+  generator's `volume_spikes` setting.
 
 **Add a payer:** copy `rules/PAYER-A.yaml` to `rules/<PAYER-ID>.yaml` and change
 `payer_id`. The payer must also exist in the generator's `config.yaml`

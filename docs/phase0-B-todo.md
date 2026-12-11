@@ -18,17 +18,15 @@ stack, pinned requirements, and full-stack tests in GitHub Actions
 
 ## Waiting on a decision (A + B)
 
-1. **Rule date.** Task 3 says rules are checked against the date of service
-   (`rule_date: date_of_service`, the default). Then S1 and S4 take effect gradually
-   after day 10, because claims arrive up to 89 days after the visit. With
-   `rule_date: submission_date`, they switch sharply on day 10, as the D2 check
-   expects. Compare: `python -m simulators.payer_simulator simulate --scenario S1`
-   with and without `--rule-date submission_date`.
+1. **Rule date (decided by B for the demo, A to confirm).** The default is now
+   `rule_date: submission_date`, so S1 and S4 switch sharply on day 10, as the D2 check
+   expects. With `date_of_service` (cahier task 3), S4 showed no change in a 20-day run.
 2. **S3 (volume spike).** The volume is in the generator (`volume_spikes` in its
    `config.yaml`). `make scenario S=S3` only prints the setting. How should it reach
    the running generator?
 3. **S4 and S5 targets.** The cahier names no payer: S4 changes every payer; S5 makes
-   PAYER-C stop requiring the therapy plan for 97110.
+   PAYER-C stop requiring attachments altogether (the first version only exempted 97110,
+   about 2 denials in 11 days: too few to move precision).
 4. **`outcome` rule for SS4** is recorded in `docs/decisions.md` (decision 5).
 5. **Swap task:** which new error type to add to the claim generator, and on which branch.
 6. Not started: the review queue table, and the Postgres setup it needs.

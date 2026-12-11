@@ -132,13 +132,10 @@ def cmd_simulate(args: argparse.Namespace, paths: dict[str, str]) -> None:
         if decision is not None:
             received += 1
             delays.append(decision.delay_days)
-            focus = claim["payer_id"] == args.payer and any(
-                line["procedure_code"] in MRI for line in claim["service_lines"]
-            )
-            if focus:
+            if args.payer in (None, claim["payer_id"]):
                 day = clock.day(now)
                 for line, truth in zip(claim["service_lines"], decision.truth_lines, strict=True):
-                    if line["procedure_code"] in MRI:
+                    if not args.mri or line["procedure_code"] in MRI:
                         by_day[(day, truth["rule_type"] or "paid")] += 1
         due = sim.due_answers(now)
         released += len(due)
@@ -148,7 +145,8 @@ def cmd_simulate(args: argparse.Namespace, paths: dict[str, str]) -> None:
     print(f"scenarios: {args.scenario or 'none'}   claims in: {received}   answers out: {released}")
     print(f"queue: {counts} (answers still waiting are due after day {args.days})")
     print(f"answer delay (days): min {min(delays):.2f}  max {max(delays):.2f}")
-    print(f"{args.payer} MRI lines per simulated day of submission (deciding rule):")
+    lines = f"{args.payer or 'all payers'}, {'MRI lines' if args.mri else 'all lines'}"
+    print(f"{lines}, per simulated day of submission (deciding rule):")
     for day in range(1, args.days + 1):
         row = {rule: n for (d, rule), n in by_day.items() if d == day}
         print(f"  day {day:2d}: {dict(sorted(row.items()))}")
@@ -168,7 +166,8 @@ def main(argv: list[str] | None = None) -> None:
     simulate.add_argument("--days", type=int, default=20)
     simulate.add_argument("--claims-per-day", type=int, default=400)
     simulate.add_argument("--scenario", action="append", default=[])
-    simulate.add_argument("--payer", default="PAYER-B")
+    simulate.add_argument("--payer", help="report only this payer (default: all)")
+    simulate.add_argument("--mri", action="store_true", help="report only MRI lines")
     simulate.add_argument("--seed", type=int, default=42)
     simulate.add_argument("--no-noise", action="store_true")
     simulate.add_argument("--rule-date", choices=["date_of_service", "submission_date"])

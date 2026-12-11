@@ -23,13 +23,16 @@ make logs ARGS=payer-simulator
 Alone, without Kafka or the stack (Person A's generator feeds it in simulated time):
 
 ```bash
-python -m simulators.payer_simulator simulate --days 16 --scenario S1
+python -m simulators.payer_simulator simulate --days 16 --scenario S1 --payer PAYER-B --mri
+python -m simulators.payer_simulator simulate --days 16 --scenario S4 --no-noise
 python -m simulators.payer_simulator simulate --days 16 --scenario S5 --payer PAYER-C
-python -m simulators.payer_simulator simulate --scenario S1 --rule-date submission_date
+python -m simulators.payer_simulator simulate --days 16 --scenario S1 --payer PAYER-B --mri \
+    --rule-date date_of_service
 ```
 
 It prints claims in and answers out, the range of answer delays, and, for each
-simulated day, which rule decided the MRI lines of one payer.
+simulated day, which rule decided the lines (`--payer` keeps one payer, `--mri` only
+MRI lines).
 
 ## Inputs and outputs
 

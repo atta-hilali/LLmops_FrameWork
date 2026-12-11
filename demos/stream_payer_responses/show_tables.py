@@ -13,6 +13,18 @@ from settings import load_settings
 def main() -> None:
     """Print counts and a few rows of ``bronze/`` and every row of ``dlq/``."""
     s = load_settings()
+    empty = [
+        name
+        for name in ("bronze", "dlq")
+        if not any((s["workdir"] / name).glob("*.parquet"))
+    ]
+    if empty:
+        print(
+            f"Nothing stored yet in: {', '.join(empty)}.\n"
+            "Run in order: stream_job.py (terminal 1), then producer.py (terminal 2),\n"
+            "wait for the last '[ingest] batch' line, Ctrl+C the job, then run show_tables.py."
+        )
+        sys.exit(1)
     os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
     spark = SparkSession.builder.master("local[1]").appName("demo-show").getOrCreate()
     spark.sparkContext.setLogLevel("ERROR")

@@ -85,6 +85,8 @@ def run(
             sent = release(sim, responses, truth)
             if sent:
                 log.info("released %d answers (%s)", sent, sim.queue.counts())
+            if truth is not None:
+                truth.flush_due()  # the last group of truth rows must reach Delta too
             next_release = time.monotonic() + release_interval
 
 

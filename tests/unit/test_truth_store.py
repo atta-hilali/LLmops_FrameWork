@@ -60,6 +60,20 @@ def test_delta_is_written_after_the_time_limit(tmp_path):
     store.close()
 
 
+def test_the_last_group_is_written_when_its_time_is_up_without_new_records(tmp_path):
+    time = [0.0]
+    table = tmp_path / "t"
+    store = TruthStore(
+        tmp_path / "t.jsonl", str(table), max_rows=999, max_seconds=10, clock=lambda: time[0]
+    )
+    store.add([record(1)])
+    assert store.flush_due() and not table.exists()
+    time[0] = 10.0
+    assert store.flush_due()
+    assert claim_ids(table) == ["C-1"]
+    store.close()
+
+
 def test_write_that_fails_after_saving_does_not_create_duplicates(tmp_path, monkeypatch):
     table = tmp_path / "t"
     real_write = truth_store.write_deltalake

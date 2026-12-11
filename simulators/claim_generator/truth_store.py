@@ -140,6 +140,16 @@ class TruthStore:
             if len(self._pending) >= self._max_rows or waited >= self._max_seconds:
                 self._write_delta()
 
+    def flush_due(self) -> bool:
+        """Write the records waiting for Delta once their time is up, even without new ones.
+
+        A long-running writer (the payer simulator) calls this in its loop, so the
+        last group is not kept back when no new record comes. Return False on failure.
+        """
+        if self._pending and self._clock() - self._last_write >= self._max_seconds:
+            return self._write_delta()
+        return True
+
     def _write_delta(self) -> bool:
         self._last_write = self._clock()
         if not self._pending or self._table_uri is None:

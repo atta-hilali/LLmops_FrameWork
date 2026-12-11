@@ -61,14 +61,34 @@ Shows micro-batches (`foreachBatch`), contract validation, the dead-letter outpu
 the reason, a live aggregation, and checkpoints (restart without `rm -rf _run`: nothing
 is read twice).
 
-## 4. The full stack (Kafka, Spark, Delta on MinIO, LLM, Grafana)
+## 4. The full stack and the learning loop
 
-It needs more memory than an 8 GB laptop has, so it runs in GitHub Actions
-(workflow "Full stack": pipeline on amd64 and arm64, load, real LLM, and the payer loop).
-Open the latest run in the Actions tab and show the `payer` job log: claims in, answers
-out, contract errors, dead letters, and the match with the generator's injected errors.
+It needs more memory than an 8 GB laptop has (Kafka, Spark with 5 jobs, MinIO,
+MLflow, Postgres, Prefect, Grafana), so on this Mac it is shown from GitHub Actions:
+workflow **Full stack**, job **Stack test (payer, amd64)**. Its log shows, in order:
 
-On a machine with 16 GB or more: `cp .env.example .env`, replace every `change-me`,
-set `LLM_BACKEND=fake` and `COMPOSE_PROFILES=`, then `make up`, `make payer`,
-`make generate DURATION=600`, `make scenario S=S1`, and open Grafana on
-http://localhost:3000.
+1. the payer simulator answers every claim once, SS1 saves the answers;
+2. SS2 fills `gold.features_current`, SS4 labels the predictions, SS6 writes
+   `gold.metrics_windowed` and its Postgres copy;
+3. the first risk model is trained, evaluated, passes gates G1 to G6 and becomes
+   `@champion`;
+4. SS3 scores new claims with that model (`risk_model_version = shield-risk:N`).
+
+On a machine with 16 GB or more:
+
+```bash
+cp .env.example .env      # replace every change-me; LLM_BACKEND=fake, COMPOSE_PROFILES=
+make demo                 # starts everything and sends claims for 10 minutes
+make retrain              # first model: datasets, training, evaluation, gates, promotion
+make scenario S=S1        # drift: PAYER-B needs authorization for MRI from day 10
+make model-status         # after the drift monitor retrains: @challenger in shadow
+make promote V=2          # or: make rollback
+```
+
+| Page | Address |
+|---|---|
+| Review screen | http://localhost:8501 |
+| Grafana (quality dashboard fed by SS6) | http://localhost:3000 |
+| MLflow (models, aliases, release reports) | http://localhost:5000 |
+| Prefect (deployment retrain/default) | http://localhost:4200 |
+| Spark jobs SS2, SS4+SS5, SS6 | http://localhost:4042, :4045, :4046 |

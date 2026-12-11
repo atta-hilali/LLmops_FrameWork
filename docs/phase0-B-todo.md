@@ -46,3 +46,21 @@ stack, pinned requirements, and full-stack tests in GitHub Actions
 SS2 (features), SS4 (outcomes, in one application with SS5), SS6 (metrics and the
 Postgres copy), the risk model, datasets, fine-tuning, promotion and rollback:
 see `docs/person-a.md`, "What Person B's parts must provide".
+
+## Learning loop (added after the merge of PR #4)
+
+| Part | Where |
+|---|---|
+| SS2 features, SS4 outcomes (runs with SS5), SS6 metrics | `streaming/ss2_features`, `streaming/ss4_outcome_join`, `streaming/ss6_metrics` |
+| Risk model: datasets, training, evaluation, release | `models/risk_b1` |
+| Promotion, rollback, Prefect flow `retrain/default` | `pipelines/promote.py`, `pipelines/retrain_flow.py`, `infra/trainer` |
+| Review screen and simulated reviewer | `review_ui` |
+| Stack test of the whole loop | `scripts/e2e.py` (payer test), `scripts/learning_check.py` |
+
+Not done:
+- **LLM fine-tuning:** no GPU (docs/decisions.md), so releases use
+  `llm_adapter_version = base`.
+- **Swap task:** the new error type for the claim generator still needs a choice.
+- **Simulated reviewer:** it decides from the payer's answers in the lake, not from
+  the truth: A's test keeps the truth password away from every service but the
+  simulators, and that rule stays.
